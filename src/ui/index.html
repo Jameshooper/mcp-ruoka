@@ -659,7 +659,9 @@ const ICONS = {
 };
 const icon = (name) => {
   const node = el("span", { class: "ico", "aria-hidden": "true" });
-  node.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[name] || ICONS.other}</svg>`;
+  // Static strings from ICONS only, never recipe data, parsed rather than assigned as HTML
+  const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${ICONS[name] || ICONS.other}</svg>`, "image/svg+xml");
+  node.append(document.importNode(doc.documentElement, true));
   return node;
 };
 const PROTEIN_ICON = { white_meat: "🍗", red_meat: "🥩", fish: "🐟", vegetarian: "🥬", other: "🍽️" };
