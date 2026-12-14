@@ -106,8 +106,7 @@ input, select, textarea, button { font: inherit; color: inherit; }
   border-radius: 26px;
   display: grid;
   place-items: center;
-  font-size: 32px;
-  color: #fff;
+  font-size: 30px;
   background: linear-gradient(145deg, var(--g1), var(--g2));
   
 }
@@ -144,10 +143,8 @@ input, select, textarea, button { font: inherit; color: inherit; }
   background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0));
 }
 .hero > * { position: relative; }
-.hero .emoji { line-height: 1; color: #fff; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.2)); }
-.hero .emoji svg { width: 46px; height: 46px; }
-.ico { display: inline-grid; place-items: center; line-height: 0; }
-.ico svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.hero .emoji { font-size: 46px; line-height: 1; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25)); }
+.ico { line-height: 1; }
 .hero h2 { margin: 10px 0 4px; font-size: 32px; line-height: 1.1; font-weight: 700; letter-spacing: -0.025em; color: #fff; }
 .hero .meta { color: rgba(255, 255, 255, 0.86); }
 .hero .chips .chip { background: rgba(255, 255, 255, 0.26); color: #fff; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
@@ -167,12 +164,12 @@ input, select, textarea, button { font: inherit; color: inherit; }
 .macro.carbs { --c: var(--green); }
 .macro.fat { --c: var(--red); }
 .pricecard { display: flex; gap: 14px; align-items: center; background: var(--surface); box-shadow: var(--shadow); border-radius: 22px; padding: 14px 16px; margin: 8px 0 6px;  }
-.pricecard .icon { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-size: 24px; color: #fff; background: linear-gradient(145deg, #ffb340, var(--accent)); }
+.pricecard .icon { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-size: 22px; background: linear-gradient(145deg, #ffb340, var(--accent)); }
 .pricecard .big { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
 .pricecard .cap { color: var(--label2); font-size: 13px; margin-top: 2px; }
 .macros-note { margin: 0 4px 4px; color: var(--label2); font-size: 13px; text-align: center; }
 
-.tile .icon { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 19px; color: #fff; margin-bottom: 8px; background: linear-gradient(145deg, var(--g1), var(--g2)); }
+.tile .icon { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 18px; margin-bottom: 8px; background: linear-gradient(145deg, var(--g1), var(--g2)); }
 .badge { display: inline-grid; place-items: center; min-width: 28px; height: 22px; padding: 0 7px; margin-right: 8px; border-radius: 8px; font-size: 13px; font-weight: 700; letter-spacing: 0; color: #fff; background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 80%, white), var(--accent)); }
 
 .titlerow { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
@@ -645,25 +642,12 @@ const PROTEIN_LABEL = {
   other: "Other",
 };
 
-const ICONS = {
-  white_meat: '<path d="M14.5 4.5a5 5 0 0 1 5 5c0 3-2.5 5-5 5l-2 2-4-4 2-2c0-2.5 2-6 4-6z"/><path d="M8.5 13.5l-3.2 3.2a1.7 1.7 0 1 0 2.4 2.4"/>',
-  red_meat: '<path d="M5 9c0-3 3-5 7-5s7 2 7 5-2 4-3 6-3 5-6 5-5-3-5-6c0-1-.5-2-.5-3-.3-.3-.5-.6-.5-1z"/><circle cx="11" cy="11" r="2.2"/>',
-  fish: '<path d="M3 12c3-5 9-6 14-2l4-3v10l-4-3c-5 4-11 3-14-2z"/><circle cx="8" cy="11" r=".8"/>',
-  vegetarian: '<path d="M5 19c0-8 4-14 14-14 0 10-6 14-14 14z"/><path d="M5 19c3-5 6-8 10-10"/>',
-  other: '<path d="M4 3v7a2 2 0 0 0 2 2v9"/><path d="M8 3v7"/><path d="M12 3v7a2 2 0 0 1-2 2"/><path d="M18 3c-2 2-3 5-3 8h3v10"/>',
-  cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M3 4h2.5l2.2 11h10l2-8H6.5"/>',
-  pantry: '<path d="M7 4h10v3H7z"/><path d="M8 7v13h8V7"/><path d="M8 12h8"/>',
-  flame: '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-6 1-9z"/>',
-  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
-  euro: '<path d="M18 6.5A7 7 0 1 0 18 17.5"/><path d="M4 10.5h9M4 13.5h9"/>',
+const EMOJI = {
+  white_meat: "🍗", red_meat: "🥩", fish: "🐟", vegetarian: "🥬", other: "🍽️",
+  cart: "🛒", pantry: "🧂", flame: "🔥", calendar: "🗓️", euro: "💶",
 };
-const icon = (name) => {
-  const node = el("span", { class: "ico", "aria-hidden": "true" });
-  // Static strings from ICONS only, never recipe data, parsed rather than assigned as HTML
-  const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${ICONS[name] || ICONS.other}</svg>`, "image/svg+xml");
-  node.append(document.importNode(doc.documentElement, true));
-  return node;
-};
+// Plain emoji, so iPhones draw them in Apple's own style
+const icon = (name) => el("span", { class: "ico", "aria-hidden": "true" }, EMOJI[name] || EMOJI.other);
 const PROTEIN_ICON = { white_meat: "🍗", red_meat: "🥩", fish: "🐟", vegetarian: "🥬", other: "🍽️" };
 const PROTEIN_THEME = {
   white_meat: "tone-orange",
@@ -673,7 +657,7 @@ const PROTEIN_THEME = {
   other: "tone-purple",
 };
 const themeOf = (recipe) => PROTEIN_THEME[recipe.protein] || "tone-purple";
-const iconOf = (recipe) => icon(ICONS[recipe.protein] ? recipe.protein : "other");
+const iconOf = (recipe) => icon(recipe.protein);
 
 const PROTEIN_TONE = { white_meat: "orange", red_meat: "red", fish: "blue", vegetarian: "green", other: "" };
 
