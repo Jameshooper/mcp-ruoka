@@ -8,7 +8,10 @@ import { type PublishOptions, type PublishResult, publishState } from "./states.
 export const DINNER_MENU_ENTITY = "sensor.ruoka_dinner_menu";
 // Often enough that the menu moves on to the next day soon after midnight, and that the sensor
 // comes back soon after a Home Assistant restart (states set through the API are not kept)
-const REFRESH_MS = 15 * 60_000;
+// Home Assistant forgets states set through its API when it restarts, and nothing tells us
+// it has; republishing every minute brings the sensor back within a minute. An unchanged
+// state costs Home Assistant no new recorder rows.
+const REFRESH_MS = 60_000;
 // Home Assistant refuses states longer than this
 const MAX_STATE_LENGTH = 255;
 const NOTHING_PLANNED = "Nothing planned";
