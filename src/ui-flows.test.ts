@@ -299,7 +299,10 @@ browserTest(
 			void (dialog.type() === "prompt" ? dialog.accept("Rice bowl special") : dialog.accept());
 		});
 		await p.click("text=Save to recipes");
-		await p.waitForSelector("#plan-detail-view button:has-text('View recipe')");
+		// once saved, the meal no longer offers saving, and its name opens the saved recipe
+		await p.waitForSelector("#plan-detail-view button:has-text('Save to recipes')", {
+			state: "detached",
+		});
 		expect(messages).toEqual([
 			"Save as a recipe named:",
 			'Saved "Rice bowl special" to the Recipes tab.',
@@ -309,9 +312,122 @@ browserTest(
 			steps: ["Cook rice", "Serve"],
 		});
 
-		await p.click("#plan-detail-view button:has-text('View recipe')");
+		await p.click("#plan-detail-view button.meal-open:has-text('Rice bowl')");
 		await p.waitForSelector("#detail-view:not(.hidden)");
 		expect(await p.textContent("#detail-view h2")).toBe("Rice bowl special");
+	},
+	TIMEOUT,
+);
+
+browserTest(
+	"tapping a meal on the weekly menu opens its recipe, and back returns to the plan",
+	async () => {
+		const { savePlan } = await import("./plan-book.ts");
+		await savePlan("Menu week", {
+			store: { chain: "s-kaupat", storeId: "613756972", name: "Prisma Linnainmaa" },
+			meals: [
+				// planned from a saved recipe
+				{
+					name: "Thu dinner",
+					dish: "Kanacurry",
+					recipe: "kanacurry",
+					servings: 5,
+					steps: [],
+					ingredients: [],
+				},
+				// not linked, but named like a saved recipe
+				{ name: "Fri dinner", dish: "Lohikeitto", servings: 8, steps: [], ingredients: [] },
+				// only on the plan, never saved as a recipe
+				{
+					name: "Sat dinner",
+					dish: "Pinaattikeitto",
+					servings: 8,
+					prepMinutes: 10,
+					cookMinutes: 20,
+					steps: ["Boil the stock", "Blend in the spinach"],
+					ingredients: [
+						{ english: "spinach", finnish: ["pinaatti"], quantity: { amount: 400, unit: "g" } },
+						{
+							english: "salt",
+							finnish: ["suola"],
+							pantry: true,
+							quantity: { amount: 5, unit: "g" },
+						},
+					],
+				},
+			],
+			toBuy: { total: 0, lines: [] },
+			pantry: { total: 0, lines: [] },
+			balance: { balanced: true, issues: [], counts: {} },
+			nutrition: { average: null, missing: [] },
+			missing: [],
+			unquantified: [],
+			waste: { leftoverValue: 0 },
+			pooling: { saved: 0 },
+		});
+		const p = current();
+		await p.reload();
+		await p.click("#tab-plans");
+		await p.click("#plan-grid .card:has-text('Menu week')");
+		await p.waitForSelector("#plan-detail-view:not(.hidden)");
+		const meal = (dish: string) => `#plan-detail-view button.meal-open:has-text('${dish}')`;
+		const backToPlan = async () => {
+			// the way back is to the plan, and the Meal plans tab stays the current one
+			expect(await p.textContent("#detail-view .navbar button.back")).toBe("Menu week");
+			expect(await p.getAttribute("#tab-plans", "class")).toContain("active");
+			await p.click("#detail-view .navbar button.back");
+			await p.waitForSelector("#plan-detail-view:not(.hidden)");
+			expect(await p.textContent("#plan-detail-view h2")).toBe("Menu week");
+		};
+
+		await p.click(meal("Kanacurry"));
+		await p.waitForSelector("#detail-view:not(.hidden)");
+		expect(await p.textContent("#detail-view h2")).toBe("Kanacurry");
+		expect(await p.textContent("#detail-view")).toContain("Delete recipe");
+		await backToPlan();
+
+		await p.click(meal("Lohikeitto"));
+		await p.waitForSelector("#detail-view:not(.hidden)");
+		expect(await p.textContent("#detail-view h2")).toBe("Lohikeitto");
+		await backToPlan();
+
+		// a meal that is only on the plan shows the plan's own ingredients and method
+		await p.click(meal("Pinaattikeitto"));
+		await p.waitForSelector("#detail-view:not(.hidden)");
+		expect(await p.textContent("#detail-view h2")).toBe("Pinaattikeitto");
+		const shown = (await p.textContent("#detail-view")) ?? "";
+		for (const text of [
+			"Sat dinner",
+			"8 servings",
+			"spinach",
+			"400 g",
+			"salt · pantry",
+			"Boil the stock",
+			"Blend in the spinach",
+		]) {
+			expect(shown).toContain(text);
+		}
+		expect(shown).not.toContain("Delete recipe");
+		expect(await p.isVisible("#detail-view button:has-text('Save to recipes')")).toBe(true);
+		await backToPlan();
+
+		// saving it from there puts it in the recipe book, and the meal then opens the saved recipe
+		p.on(
+			"dialog",
+			(dialog) =>
+				void (dialog.type() === "prompt" ? dialog.accept("Pinaattikeitto") : dialog.accept()),
+		);
+		await p.click(meal("Pinaattikeitto"));
+		await p.click("#detail-view button:has-text('Save to recipes')");
+		await p.waitForSelector("#plan-detail-view:not(.hidden)");
+		expect(await apiJson("api/recipes/pinaattikeitto")).toMatchObject({
+			servings: 8,
+			steps: ["Boil the stock", "Blend in the spinach"],
+		});
+		await p.click(meal("Pinaattikeitto"));
+		await p.waitForSelector("#detail-view:not(.hidden)");
+		expect(await p.textContent("#detail-view")).toContain("Delete recipe");
+		await backToPlan();
 	},
 	TIMEOUT,
 );
