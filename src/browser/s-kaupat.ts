@@ -1,3 +1,4 @@
+import type { Page } from "playwright";
 import * as z from "zod/v4";
 import { logger } from "../logger.ts";
 import type { Product, SearchResult, Store } from "../types.ts";
@@ -16,6 +17,16 @@ const ExtensionsParamSchema = z.object({
 
 const hashCache = new Map<string, string>();
 let extractPromise: Promise<void> | null = null;
+
+// The cookie consent overlay covers the page and swallows clicks. S-Kaupat has served it in both of
+// these containers: the older usercentrics-root and the newer <aside id="usercentrics-cmp-ui">.
+const CONSENT_BANNER_IDS = ["usercentrics-root", "usercentrics-cmp-ui"];
+
+export async function removeConsentBanner(page: Page): Promise<void> {
+	await page.evaluate(
+		`for (const id of ${JSON.stringify(CONSENT_BANNER_IDS)}) document.getElementById(id)?.remove()`,
+	);
+}
 
 async function extractHashes(): Promise<void> {
 	logger.info("Extracting S-Kaupat persisted query hashes");
@@ -54,33 +65,44 @@ async function extractHashes(): Promise<void> {
 			});
 		});
 
-		// 1. Product search hash: navigate to search results page
-		await page.goto(`${ORIGIN}/hakutulokset?queryString=test`, {
-			waitUntil: "commit",
-			timeout: 30_000,
-		});
-		await Promise.race([
-			waitForHash("RemoteFilteredProducts"),
-			page.waitForTimeout(15_000).then(() => {
-				logger.warn("Timed out waiting for RemoteFilteredProducts hash");
-			}),
-		]);
-
-		// 2. Store search hash: navigate to stores page and click "show more"
-		await page.goto(`${ORIGIN}/myymalat/prisma`, {
-			waitUntil: "domcontentloaded",
-			timeout: 30_000,
-		});
-		await page.evaluate(`document.getElementById("usercentrics-root")?.remove()`);
-		const btn = page.locator("button", { hasText: "Näytä lisää" });
-		if (await btn.isVisible({ timeout: 5_000 }).catch(() => false)) {
-			await btn.click();
+		// 1. Product search hash: navigate to search results page. Searching needs this one, so a
+		// slow first load (cold browser, other chains warming up at the same time) gets a second try
+		for (let attempt = 1; attempt <= 2 && !hashCache.has("RemoteFilteredProducts"); attempt++) {
+			await page.goto(`${ORIGIN}/hakutulokset?queryString=${attempt === 1 ? "test" : "maito"}`, {
+				waitUntil: "commit",
+				timeout: 30_000,
+			});
 			await Promise.race([
-				waitForHash("RemoteStoreSearch"),
-				page.waitForTimeout(10_000).then(() => {
-					logger.warn("Timed out waiting for RemoteStoreSearch hash");
+				waitForHash("RemoteFilteredProducts"),
+				page.waitForTimeout(20_000).then(() => {
+					logger.warn({ attempt }, "Timed out waiting for RemoteFilteredProducts hash");
 				}),
 			]);
+		}
+
+		// 2. Store search hash: navigate to stores page and click "show more". Only get_stores needs
+		// it, so a failure here is logged and must not cost the product search hash above.
+		try {
+			await page.goto(`${ORIGIN}/myymalat/prisma`, {
+				waitUntil: "domcontentloaded",
+				timeout: 30_000,
+			});
+			await removeConsentBanner(page);
+			const btn = page.locator("button", { hasText: "Näytä lisää" });
+			if (await btn.isVisible({ timeout: 5_000 }).catch(() => false)) {
+				// The banner can come back after it was removed; a click event sent to the button itself
+				// cannot be intercepted by an overlay the way a pointer click can
+				await removeConsentBanner(page);
+				await btn.dispatchEvent("click");
+				await Promise.race([
+					waitForHash("RemoteStoreSearch"),
+					page.waitForTimeout(10_000).then(() => {
+						logger.warn("Timed out waiting for RemoteStoreSearch hash");
+					}),
+				]);
+			}
+		} catch (err) {
+			logger.warn({ err }, "Could not capture the S-Kaupat store search hash");
 		}
 	} finally {
 		await page.close();

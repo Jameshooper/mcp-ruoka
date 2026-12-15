@@ -408,6 +408,8 @@ ul.ing li.pantry .name { color: var(--label2); }
 ul.ing li.qtyrow { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
 ul.ing li .qty { color: var(--label2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 ul.ing li strong { font-weight: 600; margin-right: 6px; }
+ul.ing li button.meal-open { appearance: none; border: 0; border-radius: 0; background: none; padding: 0; margin: 0 6px 0 0; font-size: inherit; font-weight: 600; color: var(--label); text-align: left; cursor: pointer; }
+ul.ing li button.meal-open::after { content: " ›"; color: var(--accent); }
 ul.ing li .chip { margin-right: 4px; }
 ul.ing li .meta { margin-top: 3px; font-size: 14px; }
 details summary { cursor: pointer; color: var(--accent); font-size: 15px; font-weight: 600; padding: 6px 0 2px; list-style: none; }
@@ -1383,10 +1385,13 @@ function stepper(input) {
   );
 }
 
-function showDetail(id) {
+// `from` is where the back button leads when the recipe was opened from somewhere other than the
+// recipe list, e.g. { label: plan.name, open: () => showPlan(plan.id) } for a meal on a plan
+function showDetail(id, from = null) {
   const recipe = recipes.find((r) => r.id === id);
   if (!recipe) return;
-  tab = "recipes";
+  tab = from ? "plans" : "recipes";
+  const close = from ? from.open : closeDetail;
   show("detail-view");
   const view = $("detail-view");
 
@@ -1441,7 +1446,7 @@ function showDetail(id) {
   drawStars(recipe.rating || 0);
 
   view.replaceChildren(
-    backButton("Recipes", closeDetail),
+    backButton(from ? from.label : "Recipes", close),
     el("div", { class: "detail" },
       el("div", { class: `hero ${themeOf(recipe)}` },
         el("div", { class: "emoji" }, iconOf(recipe)),
@@ -1468,7 +1473,7 @@ function showDetail(id) {
       el("h3", {}, "Your review"), review,
       el("div", { class: "row" },
         el("button", { type: "button", class: "primary", onclick: () => save(currentRating) }, "Save review"),
-        el("button", { type: "button", class: "danger", onclick: () => remove(recipe) }, "Delete recipe"),
+        el("button", { type: "button", class: "danger", onclick: () => remove(recipe, close) }, "Delete recipe"),
       ),
     ),
   );
@@ -1481,12 +1486,12 @@ function closeDetail() {
   renderList();
 }
 
-async function remove(recipe) {
+async function remove(recipe, after = closeDetail) {
   if (!confirm(`Delete "${recipe.name}"? This cannot be undone.`)) return;
   await api(`api/recipes/${encodeURIComponent(recipe.id)}`, { method: "DELETE" });
   recipes = recipes.filter((r) => r.id !== recipe.id);
   renderTags();
-  closeDetail();
+  after();
 }
 
 function notPricedCount(plan) {
@@ -1630,8 +1635,9 @@ function showPlan(id) {
       nutritionText(meal) || "no nutrition data",
     ].filter(Boolean).join(" · ");
     const known = meal.recipe && recipes.some((r) => r.id === meal.recipe);
+    const saved = recipeForMeal(meal);
     return el("li", {},
-      el("strong", {}, meal.dish || meal.name),
+      el("button", { type: "button", class: "meal-open", onclick: () => openMeal(plan, index) }, meal.dish || meal.name),
       meal.protein ? chip(PROTEIN_LABEL[meal.protein], PROTEIN_TONE[meal.protein]) : null,
       meal.vegetables ? chip("Vegetables", "green") : null,
       el("div", { class: "meta" }, meal.dish ? `${meal.name} · ${info}` : info),
@@ -1642,11 +1648,9 @@ function showPlan(id) {
           )
         : null,
       el("div", { class: "claude-row" }, cookLink(meal, known)),
-      known
-        ? el("button", { type: "button", onclick: () => showDetail(meal.recipe) }, "View recipe")
-        : meal.ingredients?.length
-          ? el("button", { type: "button", onclick: () => saveMeal(plan, index, meal) }, "Save to recipes")
-          : null,
+      !saved && meal.ingredients?.length
+        ? el("button", { type: "button", onclick: () => saveMeal(plan, index, meal) }, "Save to recipes")
+        : null,
     );
   });
 
@@ -1747,6 +1751,66 @@ function whatsappButton(text) {
   // Built when tapped, so a renamed plan or edited meal is what gets sent
   link.addEventListener("click", () => link.setAttribute("href", `https://wa.me/?text=${encodeURIComponent(text())}`));
   return el("div", { class: "row" }, link);
+}
+
+// The saved recipe a planned meal is cooked from: its link, or else a recipe of the same name
+// (meals planned inline often name a dish that is also in the book). The Kindle cookbook's
+// "This week" page matches dishes to recipes the same way.
+function recipeForMeal(meal) {
+  const name = (meal.dish || meal.name).toLowerCase();
+  return (meal.recipe && recipes.find((r) => r.id === meal.recipe))
+    || recipes.find((r) => r.name.toLowerCase() === name)
+    || null;
+}
+
+function openMeal(plan, index) {
+  const meal = plan.meals[index];
+  if (!meal) return;
+  const saved = recipeForMeal(meal);
+  if (saved) showDetail(saved.id, { label: plan.name, open: () => showPlan(plan.id) });
+  else showPlanMeal(plan, index);
+}
+
+// A meal that is only on the plan: its own ingredients (already for its servings) and method,
+// with the way to keep it in the recipe book
+function showPlanMeal(plan, index) {
+  const meal = plan.meals[index];
+  if (!meal) return;
+  tab = "plans";
+  show("detail-view");
+  const ingredients = meal.ingredients || [];
+  $("detail-view").replaceChildren(
+    backButton(plan.name, () => showPlan(plan.id)),
+    el("div", { class: "detail" },
+      el("div", { class: "hero tone-plan" },
+        el("div", { class: "emoji" }, "🍽️"),
+        el("h2", {}, meal.dish || meal.name),
+        el("div", { class: "meta" }, [meal.dish ? meal.name : null, timeText(meal), `${meal.servings} servings`].filter(Boolean).join(" · ")),
+        el("div", { class: "chips" },
+          meal.protein ? chip(PROTEIN_LABEL[meal.protein], PROTEIN_TONE[meal.protein]) : null,
+          meal.vegetables ? chip("Vegetables", "green") : null,
+        ),
+      ),
+      el("div", { class: "claude-row" }, cookLink(meal, false)),
+      el("h3", {}, "Ingredients"),
+      ingredients.length
+        ? el("ul", { class: "ing" }, ingredients.map((i) =>
+            el("li", { class: i.pantry ? "pantry qtyrow" : "qtyrow" },
+              el("span", { class: "name" }, i.pantry ? `${i.english} · pantry` : i.english),
+              el("span", { class: "qty" }, formatQuantity(i.quantity, 1)),
+            ),
+          ))
+        : el("p", { class: "meta" }, "No ingredients were saved with this meal."),
+      meal.steps?.length ? el("h3", {}, "Method") : null,
+      meal.steps?.length ? el("ol", { class: "steps" }, meal.steps.map((step) => el("li", {}, step))) : null,
+      ingredients.length
+        ? el("div", { class: "row" },
+            el("button", { type: "button", class: "primary", onclick: () => saveMeal(plan, index, meal) }, "Save to recipes"),
+          )
+        : null,
+    ),
+  );
+  window.scrollTo(0, 0);
 }
 
 async function saveMeal(plan, index, meal) {
