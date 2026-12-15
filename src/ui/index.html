@@ -1980,11 +1980,28 @@ for (const id of ["search", "tag", "protein", "sort"]) $(id).addEventListener("i
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && tab === "recipes") load().catch(() => {});
 });
-load().catch((error) => {
-  const empty = $("empty");
-  empty.classList.remove("hidden");
-  empty.textContent = `Could not load recipes: ${error.message}`;
+// Other pages (Koti's dinner card) link straight to a recipe or to the meal plans with
+// #recipe=<id> or #plans; the hash changes in place when the page is already open
+async function followLink() {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const recipeId = hash.get("recipe");
+  if (recipeId) {
+    if (!recipes.some((r) => r.id === recipeId)) await load().catch(() => {});
+    showDetail(recipeId);
+  } else if (hash.has("plans")) {
+    $("tab-plans").click();
+  }
+}
+window.addEventListener("hashchange", () => {
+  followLink().catch(() => {});
 });
+load()
+  .then(followLink)
+  .catch((error) => {
+    const empty = $("empty");
+    empty.classList.remove("hidden");
+    empty.textContent = `Could not load recipes: ${error.message}`;
+  });
 </script>
 </body>
 </html>
