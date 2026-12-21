@@ -4,7 +4,6 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { oauthEnabled } from "./auth.ts";
 import { startDailyBackups } from "./backup.ts";
 import { warmup as warmupAlko } from "./browser/alko.ts";
-import { warmup as warmupSKaupat } from "./browser/s-kaupat.ts";
 import { getPage } from "./browser/session.ts";
 import { startHomeAssistantCommands } from "./home-assistant/commands.ts";
 import { startDinnerMenuSync } from "./home-assistant/dinner-menu.ts";
@@ -47,9 +46,6 @@ if (process.argv.includes("--stdio")) {
 	await server.connect(transport);
 	getPage().catch((err) => {
 		logger.warn({ err }, "K-Ruoka pre-init failed (will retry on first request)");
-	});
-	warmupSKaupat().catch((err) => {
-		logger.warn({ err }, "S-Kaupat pre-init failed (will retry on first request)");
 	});
 	warmupAlko().catch((err) => {
 		logger.warn({ err }, "Alko pre-init failed (will retry on first request)");
@@ -123,9 +119,6 @@ function startHttpServer() {
 	// Pre-warm so the first request isn't slow
 	getPage().catch((err) => {
 		logger.warn({ err }, "K-Ruoka pre-init failed (will retry on first request)");
-	});
-	warmupSKaupat().catch((err) => {
-		logger.warn({ err }, "S-Kaupat pre-init failed (will retry on first request)");
 	});
 	warmupAlko().catch((err) => {
 		logger.warn({ err }, "Alko pre-init failed (will retry on first request)");

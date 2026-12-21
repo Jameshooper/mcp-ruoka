@@ -1,9 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
+import { isAvoidedBrand } from "../brands.ts";
 import * as alko from "../browser/alko.ts";
 import * as kRuoka from "../browser/k-ruoka.ts";
 import * as sKaupat from "../browser/s-kaupat.ts";
 import { logger } from "../logger.ts";
+import { AvoidBrandsSchema } from "../schemas.ts";
 import type { Chain, SearchResult } from "../types.ts";
 
 export function runSearch(
@@ -27,7 +29,7 @@ export function registerSearchTool(server: McpServer): void {
 		"search_products",
 		{
 			description:
-				"Search for products. Supports K-Ruoka (k-ruoka.fi), S-Kaupat (s-kaupat.fi), and Alko (alko.fi). Requires chain from get_stores. storeId is required for K-Ruoka and S-Kaupat, optional for Alko (national catalog).",
+				"Search for products. Supports K-Ruoka (k-ruoka.fi), S-Kaupat (s-kaupat.fi), and Alko (alko.fi). Requires chain from get_stores. storeId is required for K-Ruoka and S-Kaupat, optional for Alko (national catalog). S-Kaupat products on offer carry `offer` (normal price, end date, or a bundle deal such as 2 for 3 €; `price` is already the offer price). `soldByWeight` means the price is per kg and any amount can be bought.",
 			annotations: { readOnlyHint: true, openWorldHint: true },
 			inputSchema: z.object({
 				query: z
@@ -51,9 +53,10 @@ export function registerSearchTool(server: McpServer): void {
 					.optional()
 					.default(10)
 					.describe("Maximum number of results to return (default: 10, max: 50)"),
+				avoidBrands: AvoidBrandsSchema,
 			}),
 		},
-		async ({ query, storeId, chain, limit }) => {
+		async ({ query, storeId, chain, limit, avoidBrands = [] }) => {
 			try {
 				if ((chain === "k-ruoka" || chain === "s-kaupat") && !storeId) {
 					return {
@@ -67,7 +70,11 @@ export function registerSearchTool(server: McpServer): void {
 					};
 				}
 
-				const result = await runSearch(chain, query, storeId, limit);
+				const found = await runSearch(chain, query, storeId, limit);
+				const result = {
+					...found,
+					products: found.products.filter((p) => !isAvoidedBrand(p, avoidBrands)),
+				};
 
 				return {
 					content: [

@@ -1,144 +1,19 @@
-import type { Page } from "playwright";
 import * as z from "zod/v4";
 import { logger } from "../logger.ts";
-import type { Product, SearchResult, Store } from "../types.ts";
-import { fetchWithRetry, memoizedLookup } from "./http-retry.ts";
-import { getContext } from "./session.ts";
-
-export const ORIGIN = "https://www.s-kaupat.fi";
-export const API_URL = "https://api.s-kaupat.fi/";
-export const API_TIMEOUT = 15_000;
-
-const ExtensionsParamSchema = z.object({
-	persistedQuery: z.object({
-		sha256Hash: z.string(),
-	}),
-});
-
-const hashCache = new Map<string, string>();
-let extractPromise: Promise<void> | null = null;
-
-// The cookie consent overlay covers the page and swallows clicks. S-Kaupat has served it in both of
-// these containers: the older usercentrics-root and the newer <aside id="usercentrics-cmp-ui">.
-const CONSENT_BANNER_IDS = ["usercentrics-root", "usercentrics-cmp-ui"];
-
-export async function removeConsentBanner(page: Page): Promise<void> {
-	await page.evaluate(
-		`for (const id of ${JSON.stringify(CONSENT_BANNER_IDS)}) document.getElementById(id)?.remove()`,
-	);
-}
-
-async function extractHashes(): Promise<void> {
-	logger.info("Extracting S-Kaupat persisted query hashes");
-	const ctx = await getContext();
-	const page = await ctx.newPage();
-
-	const waiters = new Map<string, () => void>();
-	function waitForHash(op: string): Promise<void> {
-		if (hashCache.has(op)) return Promise.resolve();
-		return new Promise((resolve) => waiters.set(op, resolve));
-	}
-
-	try {
-		await page.route("https://api.s-kaupat.fi/**", async (route) => {
-			const url = new URL(route.request().url());
-			const op = url.searchParams.get("operationName");
-			const ext = url.searchParams.get("extensions");
-
-			if (op && ext) {
-				try {
-					const result = ExtensionsParamSchema.safeParse(JSON.parse(ext));
-					if (result.success) {
-						hashCache.set(op, result.data.persistedQuery.sha256Hash);
-						logger.debug({ op }, "Captured persisted query hash");
-						waiters.get(op)?.();
-					}
-				} catch {
-					// Ignore malformed JSON
-				}
-			}
-
-			await route.fulfill({
-				status: 200,
-				contentType: "application/json",
-				body: JSON.stringify({ data: {} }),
-			});
-		});
-
-		// 1. Product search hash: navigate to search results page. Searching needs this one, so a
-		// slow first load (cold browser, other chains warming up at the same time) gets a second try
-		for (let attempt = 1; attempt <= 2 && !hashCache.has("RemoteFilteredProducts"); attempt++) {
-			await page.goto(`${ORIGIN}/hakutulokset?queryString=${attempt === 1 ? "test" : "maito"}`, {
-				waitUntil: "commit",
-				timeout: 30_000,
-			});
-			await Promise.race([
-				waitForHash("RemoteFilteredProducts"),
-				page.waitForTimeout(20_000).then(() => {
-					logger.warn({ attempt }, "Timed out waiting for RemoteFilteredProducts hash");
-				}),
-			]);
-		}
-
-		// 2. Store search hash: navigate to stores page and click "show more". Only get_stores needs
-		// it, so a failure here is logged and must not cost the product search hash above.
-		try {
-			await page.goto(`${ORIGIN}/myymalat/prisma`, {
-				waitUntil: "domcontentloaded",
-				timeout: 30_000,
-			});
-			await removeConsentBanner(page);
-			const btn = page.locator("button", { hasText: "Näytä lisää" });
-			if (await btn.isVisible({ timeout: 5_000 }).catch(() => false)) {
-				// The banner can come back after it was removed; a click event sent to the button itself
-				// cannot be intercepted by an overlay the way a pointer click can
-				await removeConsentBanner(page);
-				await btn.dispatchEvent("click");
-				await Promise.race([
-					waitForHash("RemoteStoreSearch"),
-					page.waitForTimeout(10_000).then(() => {
-						logger.warn("Timed out waiting for RemoteStoreSearch hash");
-					}),
-				]);
-			}
-		} catch (err) {
-			logger.warn({ err }, "Could not capture the S-Kaupat store search hash");
-		}
-	} finally {
-		await page.close();
-	}
-
-	const ops = [...hashCache.keys()];
-	logger.info({ operations: ops }, "S-Kaupat hashes extracted");
-
-	if (!hashCache.has("RemoteFilteredProducts")) {
-		throw new Error("Failed to extract RemoteFilteredProducts hash");
-	}
-}
-
-export async function warmup(): Promise<void> {
-	if (hashCache.size > 0) return;
-	if (!extractPromise) {
-		extractPromise = extractHashes().finally(() => {
-			extractPromise = null;
-		});
-	}
-	await extractPromise;
-}
-
-async function getHash(operationName: string): Promise<string> {
-	if (!hashCache.has(operationName)) {
-		if (!extractPromise) {
-			extractPromise = extractHashes().finally(() => {
-				extractPromise = null;
-			});
-		}
-		await extractPromise;
-	}
-	const hash = hashCache.get(operationName);
-	if (!hash) throw new Error(`S-Kaupat persisted query hash not found for: ${operationName}`);
-	return hash;
-}
+import type { Product, ProductOffer, SearchResult, Store } from "../types.ts";
+import { memoizedLookup } from "./http-retry.ts";
+import {
+	ALLERGEN_FIELDS,
+	AllergenFieldsSchema,
+	primeProductAllergens,
+} from "./s-kaupat-allergens.ts";
+import { isValidId, ORIGIN, requestApi } from "./s-kaupat-api.ts";
+import { LOCATION_FIELDS, LocationSchema, primeProductLocation } from "./s-kaupat-location.ts";
+import {
+	NUTRITION_FIELDS,
+	NutritionDetailsSchema,
+	primeProductNutrition,
+} from "./s-kaupat-nutrition.ts";
 
 const ProductImageSchema = z.object({
 	urlTemplate: z.string(),
@@ -152,7 +27,10 @@ const PricingSchema = z.object({
 	currentPrice: z.number().nullable(),
 	comparisonPrice: z.number().nullable(),
 	comparisonUnit: z.string().nullable(),
+	regularPrice: z.number().nullish(),
 	campaignPrice: z.number().nullable(),
+	campaignPriceValidUntil: z.string().nullish(),
+	lowest30DayPrice: z.number().nullish(),
 });
 
 const SKaupatProductSchema = z.object({
@@ -160,6 +38,15 @@ const SKaupatProductSchema = z.object({
 	ean: z.string(),
 	slug: z.string().nullish(),
 	price: z.number().nullable(),
+	priceUnit: z.string().nullish(),
+	measurement: z.object({ pceApproxWeight: z.number().nullish() }).nullish(),
+	store: z
+		.object({
+			labels: z
+				.array(z.object({ labelText: z.string().nullish(), labelType: z.string().nullish() }))
+				.nullish(),
+		})
+		.nullish(),
 	brandName: z.string().nullable(),
 	pricing: PricingSchema,
 	productDetails: z.object({
@@ -170,7 +57,7 @@ const SKaupatProductSchema = z.object({
 	hierarchyPath: z.array(HierarchyItemSchema),
 });
 
-const ProductListItemSchema = z.object({
+export const ProductListItemSchema = z.object({
 	product: SKaupatProductSchema,
 });
 
@@ -185,23 +72,44 @@ const SearchResponseSchema = z.object({
 	}),
 });
 
-const PersistedQueryNotFoundSchema = z.object({
-	errors: z.array(
-		z.object({
-			extensions: z.object({
-				code: z.literal("PERSISTED_QUERY_NOT_FOUND"),
-			}),
-		}),
-	),
-});
-
 function buildImageUrl(urlTemplate: string): string {
 	return urlTemplate.replace("{MODIFIERS}", "w_200,h_200").replace("{EXTENSION}", "png");
 }
 
-function mapProduct(item: z.infer<typeof ProductListItemSchema>): Product {
+const MULTI_BUY_RE = /^(\d+)\s*kpl\s*=\s*(\d+(?:[.,]\d+)?)\s*€$/i;
+
+function readOffer(p: z.infer<typeof SKaupatProductSchema>): ProductOffer | null {
+	const label = p.store?.labels
+		?.find((l) => l.labelType === "CAMPAIGN")
+		?.labelText?.replace(/\s+/g, " ")
+		.trim();
+	const { currentPrice, regularPrice, campaignPriceValidUntil, lowest30DayPrice } = p.pricing;
+	const reduced = currentPrice != null && regularPrice != null && currentPrice < regularPrice;
+	if (!label && !reduced) return null;
+
+	const multiBuy = label ? MULTI_BUY_RE.exec(label) : null;
+	return {
+		label: label || "Kampanja",
+		...(reduced && { regularPrice }),
+		...(campaignPriceValidUntil && { validUntil: campaignPriceValidUntil }),
+		...(lowest30DayPrice != null && { lowest30DayPrice }),
+		...(multiBuy?.[1] &&
+			multiBuy[2] && {
+				multiBuy: {
+					quantity: Number(multiBuy[1]),
+					price: Number(multiBuy[2].replace(",", ".")),
+				},
+			}),
+	};
+}
+
+export function mapProduct(item: z.infer<typeof ProductListItemSchema>): Product {
 	const p = item.product;
 	const { comparisonPrice, comparisonUnit } = p.pricing;
+	const offer = readOffer(p);
+	// For goods sold by the kilo the "piece" weight is only the scale's step (0.1 kg)
+	const soldByWeight = p.priceUnit?.toUpperCase() === "KG";
+	const pieceWeight = p.measurement?.pceApproxWeight;
 
 	return {
 		name: p.name,
@@ -217,42 +125,69 @@ function mapProduct(item: z.infer<typeof ProductListItemSchema>): Product {
 		brand: p.brandName,
 		category: p.hierarchyPath[0]?.name ?? null,
 		url: p.slug ? `${ORIGIN}/tuote/${p.slug}/${p.ean}` : null,
+		...(offer && { offer }),
+		...(soldByWeight && { soldByWeight: true as const }),
+		...(!soldByWeight && pieceWeight && pieceWeight > 0 && { pieceWeightKg: pieceWeight }),
 	};
 }
 
-async function fetchProducts(
-	query: string,
-	storeId: string,
-	limit: number,
-	hash: string,
-): Promise<unknown> {
-	const url = new URL(API_URL);
-	url.searchParams.set("operationName", "RemoteFilteredProducts");
-	url.searchParams.set(
-		"variables",
-		JSON.stringify({ queryString: query, storeId, from: 0, limit }),
-	);
-	url.searchParams.set(
-		"extensions",
-		JSON.stringify({ persistedQuery: { version: 1, sha256Hash: hash } }),
-	);
+export const PRODUCT_FIELDS =
+	"ean name slug price priceUnit brandName measurement { pceApproxWeight } " +
+	"pricing { currentPrice regularPrice campaignPrice campaignPriceValidUntil lowest30DayPrice comparisonPrice comparisonUnit } " +
+	"store(storeId: $storeId) { labels { labelText labelType } } " +
+	"hierarchyPath { name } productDetails { productImages { mainImage { urlTemplate } } }";
 
-	const response = await fetchWithRetry(url, {
-		headers: {
-			Origin: ORIGIN,
-			Referer: `${ORIGIN}/`,
-			"User-Agent":
-				"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-			Accept: "application/json",
-		},
-		signal: AbortSignal.timeout(API_TIMEOUT),
-	});
+const searchQuery = (extraFields: string) =>
+	`query($queryString: String!, $storeId: ID!, $limit: Int!) { store(id: $storeId) { products(queryString: $queryString, from: 0, limit: $limit) { total productListItems { product { ${PRODUCT_FIELDS} ${extraFields} } } } } }`;
 
-	if (!response.ok) {
-		throw new Error(`S-Kaupat API HTTP ${response.status}`);
+const DETAIL_FIELDS = `storeId ${LOCATION_FIELDS} ${ALLERGEN_FIELDS} ${NUTRITION_FIELDS}`;
+
+async function fetchProducts(query: string, storeId: string, limit: number): Promise<unknown> {
+	const variables = { queryString: query, storeId, limit };
+	let response = await requestApi(searchQuery(DETAIL_FIELDS), variables);
+	if (response.status === 400) {
+		// A renamed detail field makes the API refuse the whole query. Prices still work without the
+		// details, which are then looked up (and reported as unknown) one by one.
+		logger.warn({ body: await response.text() }, "S-Kaupat refused the detailed search");
+		response = await requestApi(searchQuery(""), variables);
 	}
-
+	if (!response.ok) throw new Error(`S-Kaupat API HTTP ${response.status}`);
 	return response.json();
+}
+
+const DetailedSearchSchema = z.object({
+	data: z.object({
+		store: z.object({
+			products: z.object({
+				productListItems: z.array(
+					z.object({
+						product: AllergenFieldsSchema.required().extend({
+							ean: z.string(),
+							storeId: z.string(),
+							location: LocationSchema.unwrap().unwrap().nullable(),
+							productDetails: NutritionDetailsSchema,
+						}),
+					}),
+				),
+			}),
+		}),
+	}),
+});
+
+// Aisles, allergens and nutrition come with the search answer. Handing them to the per-product
+// lookups saves up to three requests per product, which is what the CDN's rate limit punished.
+export function keepProductDetails(raw: unknown, storeId: string): void {
+	const parsed = DetailedSearchSchema.safeParse(raw);
+	if (!parsed.success) {
+		logger.warn({ issues: parsed.error.issues.slice(0, 3) }, "Search answer without details");
+		return;
+	}
+	for (const { product } of parsed.data.data.store.products.productListItems) {
+		if (product.storeId !== storeId || !isValidId(product.ean)) continue;
+		primeProductLocation(product.ean, storeId, product.location);
+		primeProductAllergens(product.ean, storeId, product);
+		primeProductNutrition(product.ean, storeId, product.productDetails);
+	}
 }
 
 async function searchProductsUncached(
@@ -261,16 +196,7 @@ async function searchProductsUncached(
 	limit: number,
 ): Promise<SearchResult> {
 	logger.info({ query, storeId, limit }, "S-Kaupat product search");
-
-	let hash = await getHash("RemoteFilteredProducts");
-	let raw = await fetchProducts(query, storeId, limit, hash);
-
-	if (PersistedQueryNotFoundSchema.safeParse(raw).success) {
-		logger.warn("Persisted query hash expired, re-extracting");
-		hashCache.clear();
-		hash = await getHash("RemoteFilteredProducts");
-		raw = await fetchProducts(query, storeId, limit, hash);
-	}
+	const raw = await fetchProducts(query, storeId, limit);
 
 	let result: SearchResult;
 	try {
@@ -279,12 +205,10 @@ async function searchProductsUncached(
 		logger.error({ err, raw }, "Failed to parse S-Kaupat search response");
 		throw err;
 	}
+	keepProductDetails(raw, storeId);
 
-	if (result.products.length === 0) {
-		logger.info({ query, storeId, total: result.totalCount }, "S-Kaupat returned 0 products");
-	}
 	logger.info(
-		{ query, resultCount: result.products.length, total: result.totalCount },
+		{ query, storeId, resultCount: result.products.length, total: result.totalCount },
 		"S-Kaupat search completed",
 	);
 	return result;
@@ -340,41 +264,13 @@ const StoreSearchResponseSchema = z.object({
 
 let allStoresCache: Store[] | null = null;
 
-async function fetchStoreSearchPage(
-	query: string | null,
-	cursor: string | null,
-	hash: string,
-): Promise<unknown> {
-	const url = new URL(API_URL);
-	url.searchParams.set("operationName", "RemoteStoreSearch");
-	url.searchParams.set("variables", JSON.stringify({ query, brand: null, cursor }));
-	url.searchParams.set(
-		"extensions",
-		JSON.stringify({ persistedQuery: { version: 1, sha256Hash: hash } }),
-	);
+const STORE_QUERY =
+	"query($query: String, $cursor: String) { searchStores(query: $query, cursor: $cursor) { totalCount cursor stores { id name location { address { postcodeName { default } } } } } }";
 
-	const response = await fetch(url, {
-		headers: {
-			Origin: ORIGIN,
-			Referer: `${ORIGIN}/`,
-			"User-Agent":
-				"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-			Accept: "application/json",
-		},
-		signal: AbortSignal.timeout(API_TIMEOUT),
-	});
-
-	if (!response.ok) {
-		throw new Error(`S-Kaupat store search API HTTP ${response.status}`);
-	}
-
-	const raw = await response.json();
-
-	if (PersistedQueryNotFoundSchema.safeParse(raw).success) {
-		throw new Error("PERSISTED_QUERY_NOT_FOUND");
-	}
-
-	return raw;
+async function fetchStoreSearchPage(query: string | null, cursor: string | null): Promise<unknown> {
+	const response = await requestApi(STORE_QUERY, { query, cursor });
+	if (!response.ok) throw new Error(`S-Kaupat store search API HTTP ${response.status}`);
+	return response.json();
 }
 
 export function parseStorePage(raw: unknown): { stores: Store[]; cursor: string | null } {
@@ -392,35 +288,19 @@ export function parseStorePage(raw: unknown): { stores: Store[]; cursor: string 
 
 const MAX_STORE_PAGES = 50;
 
-async function fetchAllStoresWithHash(query: string | null, hash: string): Promise<Store[]> {
+async function fetchAllStores(query: string | null): Promise<Store[]> {
 	const stores: Store[] = [];
 	let cursor: string | null = null;
 	let pages = 0;
 
 	do {
-		const page = parseStorePage(await fetchStoreSearchPage(query, cursor, hash));
+		const page = parseStorePage(await fetchStoreSearchPage(query, cursor));
 		stores.push(...page.stores);
 		cursor = page.cursor;
 		pages++;
 	} while (cursor && pages < MAX_STORE_PAGES);
 
 	return stores;
-}
-
-async function fetchAllStores(query: string | null): Promise<Store[]> {
-	let hash = await getHash("RemoteStoreSearch");
-
-	try {
-		return await fetchAllStoresWithHash(query, hash);
-	} catch (err) {
-		if (err instanceof Error && err.message === "PERSISTED_QUERY_NOT_FOUND") {
-			logger.warn("Store search hash expired, re-extracting");
-			hashCache.clear();
-			hash = await getHash("RemoteStoreSearch");
-			return fetchAllStoresWithHash(query, hash);
-		}
-		throw err;
-	}
 }
 
 export async function getStores(city?: string): Promise<Store[]> {

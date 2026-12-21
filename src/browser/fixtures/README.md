@@ -8,3 +8,5 @@ The weekly live check (`scripts/live-check.ts`, `.github/workflows/live-check.ym
 sites and uploads the raw responses it saw as a workflow artifact. When a chain changes its format,
 copy the new response from that artifact over the matching file here, then update the client until
 `bun test` passes again.
+
+`lidl-offers.html` holds a few real product tiles from Lidl's offer pages (December 2026), cut down to the fields `lidl.ts` reads.

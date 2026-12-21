@@ -1,0 +1,447 @@
+{
+	"data": {
+		"store": {
+			"products": {
+				"total": 6,
+				"productListItems": [
+					{
+						"product": {
+							"ean": "2006547800002",
+							"name": "KIRJOLOHIFILEE 1KG RUODOTON",
+							"slug": "kirjolohifilee-1kg-ruodoton",
+							"price": 24.9,
+							"priceUnit": "KG",
+							"brandName": "Kalaneuvos",
+							"measurement": {
+								"pceApproxWeight": 0.1
+							},
+							"pricing": {
+								"currentPrice": 24.9,
+								"regularPrice": 24.9,
+								"campaignPrice": null,
+								"campaignPriceValidUntil": null,
+								"lowest30DayPrice": null,
+								"comparisonPrice": 24.9,
+								"comparisonUnit": "KG"
+							},
+							"store": {
+								"labels": []
+							},
+							"hierarchyPath": [
+								{
+									"name": "Lohi ja kirjolohi"
+								},
+								{
+									"name": "Kalatiski"
+								},
+								{
+									"name": "Ruokatori"
+								}
+							],
+							"productDetails": {
+								"productImages": {
+									"mainImage": {
+										"urlTemplate": "https://cdn.s-cloud.fi/v1/{MODIFIERS}/assets/dam-id/8gqakzIqKfw8WYddSmdCje.{EXTENSION}"
+									}
+								},
+								"nutrients": []
+							},
+							"storeId": "613756972",
+							"location": {
+								"aisle": "Ruokatori",
+								"floor": 1
+							},
+							"allergens": [],
+							"ingredientStatement": "KIRJOLOHI (Oncorhynchus mykiss)|Raaka-aineen alkuperämaa on joko Suomi tai Ruotsi."
+						}
+					},
+					{
+						"product": {
+							"ean": "2000597500004",
+							"name": "Sipuli 50-70mm Suomi",
+							"slug": "sipuli-50-70mm-suomi",
+							"price": 0.18,
+							"priceUnit": "KPL",
+							"brandName": null,
+							"measurement": {
+								"pceApproxWeight": 0.136
+							},
+							"pricing": {
+								"currentPrice": 0.18,
+								"regularPrice": 0.18,
+								"campaignPrice": null,
+								"campaignPriceValidUntil": null,
+								"lowest30DayPrice": null,
+								"comparisonPrice": 1.29,
+								"comparisonUnit": "KG"
+							},
+							"store": {
+								"labels": []
+							},
+							"hierarchyPath": [
+								{
+									"name": "Sipulit"
+								},
+								{
+									"name": "Vihannekset"
+								},
+								{
+									"name": "Hedelmät ja vihannekset"
+								}
+							],
+							"productDetails": {
+								"productImages": {
+									"mainImage": {
+										"urlTemplate": "https://cdn.s-cloud.fi/v1/{MODIFIERS}/assets/dam-id/0lTD1yIb4jkA246vk0vg8n.{EXTENSION}"
+									}
+								},
+								"nutrients": []
+							},
+							"storeId": "613756972",
+							"location": {
+								"aisle": "1001",
+								"floor": 1
+							},
+							"allergens": [],
+							"ingredientStatement": null
+						}
+					},
+					{
+						"product": {
+							"ean": "6414894501248",
+							"name": "Kotimaista jauhoinen peruna 2 kg",
+							"slug": "kotimaista-jauhoinen-peruna-2-kg",
+							"price": 1.59,
+							"priceUnit": "KPL",
+							"brandName": "Kotimaista",
+							"measurement": {
+								"pceApproxWeight": null
+							},
+							"pricing": {
+								"currentPrice": 1.59,
+								"regularPrice": 1.59,
+								"campaignPrice": null,
+								"campaignPriceValidUntil": null,
+								"lowest30DayPrice": null,
+								"comparisonPrice": 0.8,
+								"comparisonUnit": "KG"
+							},
+							"store": {
+								"labels": [
+									{
+										"labelText": "2 kpl = 3 €",
+										"labelType": "CAMPAIGN"
+									}
+								]
+							},
+							"hierarchyPath": [
+								{
+									"name": "Perunat"
+								},
+								{
+									"name": "Juurekset"
+								},
+								{
+									"name": "Hedelmät ja vihannekset"
+								}
+							],
+							"productDetails": {
+								"productImages": {
+									"mainImage": {
+										"urlTemplate": "https://cdn.s-cloud.fi/v1/{MODIFIERS}/assets/dam-id/3W5Vl3C3aSR9hU70iknthc.{EXTENSION}"
+									}
+								},
+								"nutrients": []
+							},
+							"storeId": "613756972",
+							"location": {
+								"aisle": "1001",
+								"floor": 1
+							},
+							"allergens": [],
+							"ingredientStatement": "Peruna"
+						}
+					},
+					{
+						"product": {
+							"ean": "2396012200001",
+							"name": "Coop Ruodoton lohifilee pakaste ASC n1kg",
+							"slug": "coop-ruodoton-lohifilee-pakaste-asc-n1kg",
+							"price": 7.55,
+							"priceUnit": "KPL",
+							"brandName": "Coop",
+							"measurement": {
+								"pceApproxWeight": 0.95
+							},
+							"pricing": {
+								"currentPrice": 7.55,
+								"regularPrice": 14.16,
+								"campaignPrice": 7.55,
+								"campaignPriceValidUntil": "2026-12-24",
+								"lowest30DayPrice": 14.9,
+								"comparisonPrice": 7.95,
+								"comparisonUnit": "KG"
+							},
+							"store": {
+								"labels": [
+									{
+										"labelText": "Kampanja",
+										"labelType": "CAMPAIGN"
+									}
+								]
+							},
+							"hierarchyPath": [
+								{
+									"name": "Tuore kala"
+								},
+								{
+									"name": "Kala"
+								},
+								{
+									"name": "Kala ja merenelävät"
+								}
+							],
+							"productDetails": {
+								"productImages": {
+									"mainImage": {
+										"urlTemplate": "https://cdn.s-cloud.fi/v1/{MODIFIERS}/assets/dam-id/Bl33Yv_0aWuBxt6cH91iaS.{EXTENSION}"
+									}
+								},
+								"nutrients": [
+									{
+										"nutrients": [
+											{
+												"name": "Energia",
+												"value": "960 kJ / 230 kcal"
+											},
+											{
+												"name": "Rasvaa",
+												"value": "17 g"
+											},
+											{
+												"name": "- josta tyydyttyneitä rasvoja",
+												"value": "2,3 g"
+											},
+											{
+												"name": "Hiilihydraattia",
+												"value": "0 g"
+											},
+											{
+												"name": "- josta sokereita",
+												"value": "0 g"
+											},
+											{
+												"name": "Proteiinia",
+												"value": "20,1 g"
+											},
+											{
+												"name": "Suola",
+												"value": "0,10 g"
+											}
+										],
+										"referenceQuantity": "100 g"
+									}
+								]
+							},
+							"storeId": "613756972",
+							"location": {
+								"aisle": "54",
+								"floor": 1
+							},
+							"allergens": [
+								{
+									"allergenTypeText": "Kalat",
+									"levelOfContainmentCode": "CONTAINS"
+								}
+							],
+							"ingredientStatement": "LOHI (Salmo salar, viljelty Norjassa), B-leikattu. Ruodonpoisto tehty koneellisesti, saattaa sisätää yksittäisiä ruotoja."
+						}
+					},
+					{
+						"product": {
+							"ean": "7340191171480",
+							"name": "Xtra tomaattimurska 400 g",
+							"slug": "xtra-tomaattimurska-400-g",
+							"price": 0.32,
+							"priceUnit": "KPL",
+							"brandName": "Xtra",
+							"measurement": {
+								"pceApproxWeight": null
+							},
+							"pricing": {
+								"currentPrice": 0.32,
+								"regularPrice": 0.32,
+								"campaignPrice": null,
+								"campaignPriceValidUntil": null,
+								"lowest30DayPrice": null,
+								"comparisonPrice": 0.8,
+								"comparisonUnit": "KG"
+							},
+							"store": {
+								"labels": []
+							},
+							"hierarchyPath": [
+								{
+									"name": "Tomaattimurskat"
+								},
+								{
+									"name": "Kasvissäilykkeet"
+								},
+								{
+									"name": "Hillot ja säilykkeet"
+								}
+							],
+							"productDetails": {
+								"productImages": {
+									"mainImage": {
+										"urlTemplate": "https://cdn.s-cloud.fi/v1/{MODIFIERS}/assets/dam-id/BdR0cmnbKUSAI2bT3nAXIK.{EXTENSION}"
+									}
+								},
+								"nutrients": [
+									{
+										"nutrients": [
+											{
+												"name": "Energia",
+												"value": "84 kJ / 20 kcal"
+											},
+											{
+												"name": "Rasvaa",
+												"value": "0,1 g"
+											},
+											{
+												"name": "- josta tyydyttyneitä rasvoja",
+												"value": "0 g"
+											},
+											{
+												"name": "Hiilihydraattia",
+												"value": "3 g"
+											},
+											{
+												"name": "- josta sokereita",
+												"value": "3 g"
+											},
+											{
+												"name": "Proteiinia",
+												"value": "1,3 g"
+											},
+											{
+												"name": "Suola",
+												"value": "0,05 g"
+											}
+										],
+										"referenceQuantity": "100 g"
+									}
+								]
+							},
+							"storeId": "613756972",
+							"location": {
+								"aisle": "42",
+								"floor": 1
+							},
+							"allergens": [],
+							"ingredientStatement": "Kuorittu ja murskattu tomaatti 60 % (Italia), tomaattitäysmehu 39,9 % (tomaatti: Italia) , happamuudensäätöaine (E 330)."
+						}
+					},
+					{
+						"product": {
+							"ean": "6407880080278",
+							"name": "Atria Wilhelm perinteinen 400g",
+							"slug": "atria-wilhelm-perinteinen-400g",
+							"price": 2.99,
+							"priceUnit": "KPL",
+							"brandName": "Atria",
+							"measurement": {
+								"pceApproxWeight": null
+							},
+							"pricing": {
+								"currentPrice": 2.99,
+								"regularPrice": 2.99,
+								"campaignPrice": null,
+								"campaignPriceValidUntil": null,
+								"lowest30DayPrice": null,
+								"comparisonPrice": 7.48,
+								"comparisonUnit": "KG"
+							},
+							"store": {
+								"labels": []
+							},
+							"hierarchyPath": [
+								{
+									"name": "Makkarat"
+								},
+								{
+									"name": "Makkarat, nakit ja pekonit"
+								},
+								{
+									"name": "Liha ja kasviproteiinit"
+								}
+							],
+							"productDetails": {
+								"productImages": {
+									"mainImage": {
+										"urlTemplate": "https://cdn.s-cloud.fi/v1/{MODIFIERS}/assets/dam-id/0MqQ_Zwp4VO90DMRi6PHwA.{EXTENSION}"
+									}
+								},
+								"nutrients": [
+									{
+										"nutrients": [
+											{
+												"name": "Energia",
+												"value": "1 140 kJ / 275 kcal"
+											},
+											{
+												"name": "Rasvaa",
+												"value": "25 g"
+											},
+											{
+												"name": "- josta tyydyttyneitä rasvoja",
+												"value": "9,2 g"
+											},
+											{
+												"name": "Hiilihydraattia",
+												"value": "1 g"
+											},
+											{
+												"name": "- josta sokereita",
+												"value": "0,4 g"
+											},
+											{
+												"name": "Proteiinia",
+												"value": "12 g"
+											},
+											{
+												"name": "Suola",
+												"value": "2,00 g"
+											},
+											{
+												"name": "Ravintokuitua",
+												"value": "0 g"
+											}
+										],
+										"referenceQuantity": "100 g"
+									},
+									{
+										"nutrients": [
+											{
+												"name": "Laktoosia",
+												"value": "0 g"
+											}
+										],
+										"referenceQuantity": "100 g"
+									}
+								]
+							},
+							"storeId": "613756972",
+							"location": {
+								"aisle": "54",
+								"floor": 1
+							},
+							"allergens": [],
+							"ingredientStatement": "viljaporsaanliha, vesi, jodioitu suola, silava, stabilointiaineet (E 1412, E 450), mausteet (mm. kumina, chili, korianteri, valkosipuli, inkivääri), aromit (mm. muskottipähkinä), glukoosisiirappi, hapettumisenestoaine E 301, dekstroosi, säilöntäaine natriumnitriitti, luonnonsuoli (sika). Viljaporsaanlihan alkuperä Suomi"
+						}
+					}
+				]
+			}
+		}
+	}
+}

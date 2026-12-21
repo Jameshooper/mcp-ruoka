@@ -105,6 +105,9 @@ test("includeNutrition totals the labels of the chosen products per portion", as
 	});
 	expect(out.nutrition.notCounted).toEqual([
 		{ ingredient: "mystery", reason: "no nutrition table on the candidates" },
-		{ ingredient: "eggs", reason: "quantity in pieces: give grams to count it" },
+		{
+			ingredient: "eggs",
+			reason: "quantity in pieces and no piece weight known: give grams to count it",
+		},
 	]);
 });

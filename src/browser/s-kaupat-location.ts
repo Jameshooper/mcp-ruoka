@@ -12,7 +12,9 @@ export interface LocationResult {
 // Shelf placement rarely changes, so repeated recipe checks can reuse answers for hours
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
-const LocationSchema = z
+export const LOCATION_FIELDS = "location { aisle floor }";
+
+export const LocationSchema = z
 	.object({
 		aisle: z.union([z.string(), z.number()]).nullish(),
 		floor: z.number().nullish(),
@@ -43,7 +45,7 @@ function toResult(raw: z.infer<typeof LocationSchema>): LocationResult {
 async function resolveLocation(ean: string, storeId: string): Promise<LocationResult> {
 	const started = Date.now();
 	try {
-		const body = await fetchProductFields("location { aisle floor }", ean, storeId);
+		const body = await fetchProductFields(LOCATION_FIELDS, ean, storeId);
 		const parsed = ProductResponseSchema.safeParse(body);
 		if (!parsed.success) {
 			logger.warn(
@@ -76,6 +78,15 @@ async function resolveLocation(ean: string, storeId: string): Promise<LocationRe
 }
 
 const lookup = memoizedLookup<LocationResult>(CACHE_TTL_MS, (r) => r.status !== "unknown");
+
+// For a product read from a search at this store
+export function primeProductLocation(
+	ean: string,
+	storeId: string,
+	raw: z.infer<typeof LocationSchema>,
+): void {
+	lookup.prime(`${storeId}:${ean}`, toResult(raw));
+}
 
 export function getProductLocation(ean: string, storeId: string): Promise<LocationResult> {
 	if (!isValidId(ean) || !isValidId(storeId)) return Promise.resolve(UNKNOWN);

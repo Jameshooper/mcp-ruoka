@@ -158,13 +158,19 @@ export async function fetchWithRetry(url: URL, init: RequestInit): Promise<Respo
 	return last;
 }
 
+export interface MemoizedLookup<T> {
+	(key: string, produce: () => Promise<T>): Promise<T>;
+	// Stores an answer that arrived with another request, so asking for it later costs nothing
+	prime: (key: string, value: T) => void;
+}
+
 // Shared by the product lookups: answers are reused for a while and identical concurrent
 // lookups share one request. Results that are not worth keeping (failures) are retried next time.
 export function memoizedLookup<T>(
 	ttlMs: number,
 	shouldCache: (value: T) => boolean,
 	maxEntries = 5000,
-): (key: string, produce: () => Promise<T>) => Promise<T> {
+): MemoizedLookup<T> {
 	const cache = new Map<string, { value: T; expiresAt: number }>();
 
 	// Expired answers were never removed, so memory grew with every distinct product ever looked up
@@ -181,7 +187,7 @@ export function memoizedLookup<T>(
 	}
 	const inflight = new Map<string, Promise<T>>();
 
-	return (key, produce) => {
+	const lookup = (key: string, produce: () => Promise<T>): Promise<T> => {
 		const cached = cache.get(key);
 		if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value);
 
@@ -197,4 +203,10 @@ export function memoizedLookup<T>(
 		inflight.set(key, promise);
 		return promise;
 	};
+
+	return Object.assign(lookup, {
+		prime: (key: string, value: T) => {
+			if (shouldCache(value)) store(key, value);
+		},
+	});
 }

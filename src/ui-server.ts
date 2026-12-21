@@ -8,7 +8,16 @@ import {
 	listBackupFiles,
 	previewBackup,
 } from "./backup.ts";
-import { addInstagramDraft, deleteDraft, listDrafts } from "./draft-book.ts";
+import {
+	addInstagramDraft,
+	addPhotoDraft,
+	deleteDraft,
+	listDrafts,
+	MAX_PHOTO_BYTES,
+	MAX_PHOTOS,
+	PhotoError,
+	readDraftPhoto,
+} from "./draft-book.ts";
 import {
 	cookStatus,
 	markBagsIn,
@@ -26,6 +35,7 @@ import {
 } from "./kindle/send.ts";
 import { logger } from "./logger.ts";
 import { sendNotification } from "./notify.ts";
+import { currentOffers } from "./offers.ts";
 import {
 	deletePlan,
 	findPlan,
@@ -118,6 +128,14 @@ const SousVideStartBodySchema = z.union([
 		meater: z.boolean().optional(),
 	}),
 ]);
+
+const PhotoBodySchema = z.object({
+	// base64 is a third longer than the picture itself
+	photos: z
+		.array(z.base64().max(Math.ceil(MAX_PHOTO_BYTES / 3) * 4))
+		.min(1)
+		.max(MAX_PHOTOS),
+});
 
 const KindleUrlBodySchema = z.object({ url: z.string().min(1).max(2000) });
 
@@ -524,9 +542,35 @@ async function routeUiRequest(req: Request): Promise<Response> {
 		}
 	}
 
-	// The inbox: Instagram posts shared to Ruoka, waiting for Claude to make recipes of them
+	if (path === "/api/offers" && req.method === "GET") {
+		return json({ shops: currentOffers() });
+	}
+
+	// The inbox: Instagram posts and photos of recipes, waiting for Claude to make recipes of them
 	if (path === "/api/drafts" && req.method === "GET") {
 		return json({ drafts: await listDrafts() });
+	}
+	if (path === "/api/drafts/photo" && req.method === "POST") {
+		if (!req.headers.get("content-type")?.includes("application/json")) {
+			return json({ error: "Expected JSON" }, 415);
+		}
+		const body = PhotoBodySchema.safeParse(await req.json().catch(() => null));
+		if (!body.success) return json({ error: `Send 1 to ${MAX_PHOTOS} photos of one recipe` }, 400);
+		try {
+			const photos = body.data.photos.map((p) => new Uint8Array(Buffer.from(p, "base64")));
+			return json({ draft: await addPhotoDraft(photos) });
+		} catch (error) {
+			if (error instanceof PhotoError) return json({ error: error.message }, 400);
+			throw error;
+		}
+	}
+	const photoMatch = /^\/api\/drafts\/([^/]+)\/photos\/(\d+)$/.exec(path);
+	if (photoMatch?.[1] && req.method === "GET") {
+		const bytes = await readDraftPhoto(decodeSegment(photoMatch[1]), Number(photoMatch[2]));
+		if (!bytes) return json({ error: "Photo not found" }, 404);
+		return new Response(bytes, {
+			headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" },
+		});
 	}
 	const draftMatch = /^\/api\/drafts\/([^/]+)$/.exec(path);
 	if (draftMatch?.[1] && req.method === "DELETE") {
