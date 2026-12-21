@@ -356,6 +356,7 @@ a.btn.primary { background: var(--accent); color: #fff; }
 .photos { display: flex; gap: 8px; margin-top: 10px; }
 .photos img { width: 72px; height: 96px; object-fit: cover; border-radius: 10px; background: var(--fill); }
 .photo-add { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 14px; }
+#list-view .filters, #offers-view .filters { grid-template-columns: 1fr 1fr; }
 .offer { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; color: inherit; text-decoration: none; }
 .offer + .offer { border-top: 0.5px solid var(--sep); }
 .offer .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -571,13 +572,19 @@ label.line .meta { font-size: 14px; }
         <option value="vegetarian">Vegetarian</option>
         <option value="other">Other</option>
       </select>
+      <select id="on-offer" aria-label="Offers">
+        <option value="">Any price</option>
+        <option value="any">On offer now</option>
+      </select>
       <select id="sort" aria-label="Sort">
         <option value="rating">Best rated</option>
         <option value="quick">Fastest</option>
         <option value="name">Name</option>
         <option value="recent">Recently updated</option>
+        <option value="offers" hidden disabled>Best offers</option>
       </select>
     </div>
+    <div id="recipe-offer-status" class="meta" role="status"></div>
     <div class="photo-add">
       <button type="button" class="btn" id="photo-open">📷 Add from photo</button>
       <input type="file" id="photo-input" accept="image/*" multiple class="hidden" aria-label="Photos of a recipe">
@@ -599,6 +606,10 @@ label.line .meta { font-size: 14px; }
       <input type="search" id="offer-search" placeholder="Search offers in Finnish" aria-label="Search offers">
     </div>
     <div class="filters">
+      <select id="offer-kind" aria-label="Food or middle aisle">
+        <option value="food">Food</option>
+        <option value="middle">Middle aisle</option>
+      </select>
       <select id="offer-shop" aria-label="Shop"><option value="">All shops</option></select>
       <select id="offer-category" aria-label="Category"><option value="">All food</option></select>
       <select id="offer-sort" aria-label="Sort">
@@ -1213,6 +1224,7 @@ Then plan dinners for these days and portions: ${dayList}, ${week.total} portion
 
 Rules:
 - Start with my saved Ruoka recipes (list_recipes, prefer the ones I rated well). Save any new recipe with save_recipe, including its method.
+- Call list_offers first and build dinners around what is on offer on the days I shop, starting with the main ingredients. Tell me which offers you used, and give good Lidl offers as a separate tip.
 - Balance: at least one white meat, one red meat (at most 2 red meat dinners) and one fish dinner. Every dinner includes vegetables or a salad. Tag each meal's protein and vegetables.
 - Use food efficiently: pool ingredients so packs get used up, and plan leftovers into later meals.
 - Price it with plan_meals at ${storeText(store)} (${storeParams(store)}). Give every meal a dish name as well as its slot (for example "Wed dinner"), and its date (YYYY-MM-DD, as listed above) so it shows on the dinner menu in Home Assistant. Adjust the menu and call again until the balance, waste, budget and missing items are all fine (substitute anything not found). Then save the plan once with saveAs "${week.planName}".
@@ -1274,6 +1286,10 @@ function sorted(list, mode) {
     const minutes = (r) => (totalMinutes(r) === null ? Infinity : totalMinutes(r));
     copy.sort((a, b) => minutes(a) - minutes(b) || a.name.localeCompare(b.name));
   }
+  else if (mode === "offers") {
+    const score = (r) => recipeOffers.recipes[r.id]?.score || 0;
+    copy.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+  }
   else if (mode === "recent") copy.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   else copy.sort((a, b) => (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name));
   return copy;
@@ -1308,11 +1324,69 @@ function show(viewId) {
   document.querySelector(".largetitle").classList.toggle("hidden", viewId.endsWith("detail-view") || viewId === "backup-view");
 }
 
+let recipeOffers = { shops: [], recipes: {} };
+let recipeOfferTimer = null;
+
+// The offers for a recipe that the chosen filter lets through
+function offersFor(recipe) {
+  const shop = $("on-offer").value;
+  const found = recipeOffers.recipes[recipe.id]?.offers || [];
+  return shop ? found.filter((o) => shop === "any" || o.shop === shop) : [];
+}
+
+function offerLines(recipe) {
+  return offersFor(recipe).map(({ shopName, offer }) =>
+    el("div", { class: "meta" }, `🏷️ ${offer.name} −${offer.savingPercent} % · ${shopName}${offer.needsApp ? ` (${offer.needsApp} app)` : ""}${offer.validUntil ? ` · until ${shortDate(offer.validUntil)}` : ""}`),
+  );
+}
+
+function renderRecipeOfferStatus(problem) {
+  const loading = recipeOffers.shops.filter((s) => s.status === "loading").map((s) => s.name);
+  const failed = recipeOffers.shops.filter((s) => s.status === "error").map((s) => s.name);
+  $("recipe-offer-status").textContent = !$("on-offer").value ? "" : [
+    problem,
+    loading.length ? `Reading today's offers from ${loading.join(" and ")}…` : "",
+    failed.length ? `${failed.join(" and ")} could not be read; try again in a few minutes.` : "",
+  ].filter(Boolean).join(" ");
+}
+
+// Offers are only read once the filter is used: the first read of the day takes many requests
+async function loadRecipeOffers() {
+  clearTimeout(recipeOfferTimer);
+  if (!$("on-offer").value) return;
+  try {
+    recipeOffers = await api("api/recipe-offers");
+  } catch (error) {
+    renderRecipeOfferStatus(`Could not load offers: ${error.message}`);
+    return;
+  }
+  // The filter may have been cleared, or a recipe opened, while this was on its way
+  const chosen = $("on-offer").value;
+  if (!chosen) return;
+  const options = [["", "Any price"], ["any", "On offer now"], ...recipeOffers.shops.map((s) => [s.shop, `On offer: ${s.name}`])];
+  $("on-offer").replaceChildren(...options.map(([value, label]) => el("option", { value }, label)));
+  $("on-offer").value = chosen;
+  renderRecipeOfferStatus();
+  if (!$("list-view").classList.contains("hidden")) renderList();
+  if (recipeOffers.shops.some((s) => s.status === "loading")) recipeOfferTimer = setTimeout(loadRecipeOffers, 2000);
+}
+
+function filterByOffer() {
+  const on = Boolean($("on-offer").value);
+  const best = $("sort").querySelector("[value=offers]");
+  if (on && best.disabled) $("sort").value = "offers";
+  if (!on && $("sort").value === "offers") $("sort").value = "rating";
+  best.hidden = best.disabled = !on;
+  renderRecipeOfferStatus();
+  renderList();
+  loadRecipeOffers();
+}
+
 function renderList() {
   const query = $("search").value.trim().toLowerCase();
   const tag = $("tag").value;
   const shown = sorted(
-    recipes.filter((r) => matches(r, query, tag, $("protein").value)),
+    recipes.filter((r) => matches(r, query, tag, $("protein").value) && (!$("on-offer").value || offersFor(r).length > 0)),
     $("sort").value,
   );
   $("grid").replaceChildren(
@@ -1324,6 +1398,7 @@ function renderList() {
           staticStars(r.rating),
           el("div", { class: "meta" }, [timeText(r), `${r.servings} servings`, `${r.ingredients.length} ${r.ingredients.length === 1 ? "ingredient" : "ingredients"}`].filter(Boolean).join(" · ")),
           kvRow(r.nutrition, r.estimatedCost),
+          offerLines(r),
           el("div", { class: "chips" }, badges(r)),
         ),
       ),
@@ -1333,7 +1408,7 @@ function renderList() {
   empty.classList.toggle("hidden", shown.length > 0);
   empty.textContent = recipes.length === 0
     ? "No recipes saved yet. Ask Claude to save one."
-    : "No recipes match.";
+    : $("on-offer").value && !recipeOffers.shops.some((s) => s.status === "ready") ? "" : "No recipes match.";
   $("subtitle").textContent = `${shown.length} ${shown.length === 1 ? "recipe" : "recipes"}`;
 }
 
@@ -1488,7 +1563,7 @@ function offerRow(offer) {
       chips.length ? el("div", { class: "chips" }, chips) : null,
     ),
     el("span", { class: "price" },
-      bundle ? `${bundle.quantity} for ${euro(bundle.price)}` : `${euro(offer.price)}${per}`,
+      bundle ? `${bundle.quantity} for ${euro(bundle.price)}` : offer.price == null ? "see lidl.fi" : `${euro(offer.price)}${per}`,
       was ? el("span", { class: "was" }, was) : null,
     ),
   );
@@ -1502,12 +1577,16 @@ function fillSelect(id, first, options) {
 }
 
 function renderOffers() {
-  const all = offerShops.flatMap((shop) => shop.offers.map((offer) => ({ ...offer, shop: shop.shop, shopName: shop.name })));
+  const everything = offerShops.flatMap((shop) => shop.offers.map((offer) => ({ ...offer, shop: shop.shop, shopName: shop.name })));
+  const middle = $("offer-kind").value === "middle";
+  const all = everything.filter((o) => Boolean(o.middleAisle) === middle);
+  // Only Lidl has a middle aisle
+  $("offer-shop").classList.toggle("hidden", middle);
   fillSelect("offer-shop", "All shops", offerShops.map((s) => [s.shop, s.name]));
-  fillSelect("offer-category", "All food", [...new Set(all.map((o) => o.category))].sort().map((c) => [c, c]));
+  fillSelect("offer-category", middle ? "All categories" : "All food", [...new Set(all.map((o) => o.category))].sort().map((c) => [c, c]));
 
   const query = $("offer-search").value.trim().toLowerCase();
-  const shop = $("offer-shop").value;
+  const shop = middle ? "" : $("offer-shop").value;
   const category = $("offer-category").value;
   const shown = all
     .filter((o) => (!shop || o.shop === shop) && (!category || o.category === category) && o.name.toLowerCase().includes(query))
@@ -2224,6 +2303,7 @@ function closeBackup() {
 $("backup-open").addEventListener("click", openBackup);
 
 $("tab-recipes").addEventListener("click", closeDetail);
+$("on-offer").addEventListener("input", filterByOffer);
 $("tab-sousvide").addEventListener("click", openSousVide);
 $("tab-offers").addEventListener("click", () => {
   tab = "offers";
@@ -2231,7 +2311,7 @@ $("tab-offers").addEventListener("click", () => {
   $("subtitle").textContent = "";
   loadOffers();
 });
-for (const id of ["offer-search", "offer-shop", "offer-category", "offer-sort"]) $(id).addEventListener("input", renderOffers);
+for (const id of ["offer-search", "offer-kind", "offer-shop", "offer-category", "offer-sort"]) $(id).addEventListener("input", renderOffers);
 $("photo-open").addEventListener("click", () => $("photo-input").click());
 $("photo-input").addEventListener("change", addPhotos);
 $("tab-plans").addEventListener("click", async () => {

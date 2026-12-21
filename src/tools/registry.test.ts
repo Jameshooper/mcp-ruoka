@@ -7,6 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import { registerMealPlanTool } from "./meal-plan.ts";
+import { registerOffersTool } from "./offers.ts";
 import { registerPlanBookTools } from "./plan-book.ts";
 import { registerRecipeTool } from "./recipe.ts";
 import { registerRecipeBookTools } from "./recipe-book.ts";
@@ -45,6 +46,7 @@ beforeAll(async () => {
 	registerRecipeTool(server);
 	registerRecipeBookTools(server);
 	registerMealPlanTool(server);
+	registerOffersTool(server);
 	registerPlanBookTools(server);
 	const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
 	await server.connect(serverSide);
@@ -73,6 +75,7 @@ test("every tool says whether it changes data, deletes are marked destructive, a
 			"get_recipe_draft_photo",
 			"get_stores",
 			"list_meal_plans",
+			"list_offers",
 			"list_recipe_drafts",
 			"list_recipes",
 			"plan_meals",

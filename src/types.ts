@@ -41,6 +41,8 @@ export interface ShopOffer {
 	// What one costs (or 1 kg); null when only a bundle has a price
 	price: number | null;
 	perKg: boolean;
+	// Lidl's non-food offers, shown apart from food
+	middleAisle?: true;
 	regularPrice?: number;
 	savingPercent?: number;
 	multiBuy?: { quantity: number; price: number };

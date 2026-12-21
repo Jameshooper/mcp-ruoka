@@ -12,6 +12,7 @@ import { startKindleServer } from "./kindle/server.ts";
 import { logger } from "./logger.ts";
 import { parseCidrs } from "./security.ts";
 import { registerMealPlanTool } from "./tools/meal-plan.ts";
+import { registerOffersTool } from "./tools/offers.ts";
 import { registerPlanBookTools } from "./tools/plan-book.ts";
 import { registerRecipeTool } from "./tools/recipe.ts";
 import { registerRecipeBookTools } from "./tools/recipe-book.ts";
@@ -34,6 +35,7 @@ function createServer(): McpServer {
 	registerRecipeTool(server);
 	registerRecipeBookTools(server);
 	registerMealPlanTool(server);
+	registerOffersTool(server);
 	registerPlanBookTools(server);
 	registerSousVideTools(server);
 	return server;
