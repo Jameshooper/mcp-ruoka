@@ -35,6 +35,7 @@ import {
 } from "./kindle/send.ts";
 import { logger } from "./logger.ts";
 import { sendNotification } from "./notify.ts";
+import { recipesOnOffer } from "./offer-match.ts";
 import { currentOffers } from "./offers.ts";
 import {
 	deletePlan,
@@ -544,6 +545,10 @@ async function routeUiRequest(req: Request): Promise<Response> {
 
 	if (path === "/api/offers" && req.method === "GET") {
 		return json({ shops: currentOffers() });
+	}
+
+	if (path === "/api/recipe-offers" && req.method === "GET") {
+		return json(recipesOnOffer(await listRecipes()));
 	}
 
 	// The inbox: Instagram posts and photos of recipes, waiting for Claude to make recipes of them

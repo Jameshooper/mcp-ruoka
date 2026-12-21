@@ -688,3 +688,48 @@ browserTest(
 	},
 	TIMEOUT,
 );
+
+browserTest(
+	"the recipe list can show only what is on offer, the most worthwhile first",
+	async () => {
+		const p = current();
+		const match = (ingredient: string, shop: string, name: string, savingPercent: number) => ({
+			ingredient,
+			shop,
+			shopName: shop === "lidl" ? "Lidl" : "Prisma",
+			offer: { id: name, name, savingPercent, validUntil: "2099-12-24" },
+		});
+		let asked = 0;
+		await p.route("**/api/recipe-offers", (route) => {
+			const ready = asked++ > 0;
+			return route.fulfill({
+				json: {
+					shops: [
+						{ shop: "s", name: "Prisma", status: ready ? "ready" : "loading" },
+						{ shop: "lidl", name: "Lidl", status: "ready" },
+					],
+					recipes: {
+						kanacurry: { score: 10, offers: [match("chicken", "lidl", "Kanafilee", 10)] },
+						...(ready && {
+							lohikeitto: { score: 90, offers: [match("salmon", "s", "Lohifilee", 47)] },
+						}),
+					},
+				},
+			});
+		});
+		const cards = () => p.locator("#grid .card h2").allTextContents();
+		expect(await cards()).toHaveLength(3);
+		await p.selectOption("#on-offer", "any");
+		await p.waitForSelector("#recipe-offer-status:has-text('Prisma')");
+		await p.waitForSelector("#grid .card:has-text('Lohikeitto')");
+		expect(await cards()).toEqual(["Lohikeitto", "Kanacurry"]);
+		expect(await p.textContent("#grid .card >> nth=0")).toContain("Lohifilee −47 % · Prisma");
+		await p.selectOption("#on-offer", "lidl");
+		expect(await cards()).toEqual(["Kanacurry"]);
+		await p.selectOption("#on-offer", "");
+		expect(await cards()).toHaveLength(3);
+		expect(await p.inputValue("#sort")).toBe("rating");
+		expect(await p.textContent("#recipe-offer-status")).toBe("");
+	},
+	TIMEOUT,
+);

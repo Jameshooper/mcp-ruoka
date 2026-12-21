@@ -129,7 +129,7 @@ export function registerRecipeBookTools(server: McpServer): void {
 		"list_recipes",
 		{
 			description:
-				"List the saved recipes (id, name, servings, tags, rating out of 5, prep and cook minutes, protein type, vegetables, nutrition per portion, ingredient count). Prefer well-rated recipes when planning meals. Use get_recipe for the full contents.",
+				"List the saved recipes (id, name, servings, tags, rating out of 5, prep and cook minutes, protein type, vegetables, nutrition per portion, ingredient count). Prefer well-rated recipes when planning meals, and see list_offers for the ones that use food on offer. Use get_recipe for the full contents.",
 			annotations: { readOnlyHint: true },
 			inputSchema: z.object({
 				tag: z.string().optional().describe("Only recipes carrying this tag"),
