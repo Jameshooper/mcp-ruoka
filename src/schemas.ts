@@ -26,9 +26,15 @@ export const IngredientSchema = z.object({
 		})
 		.optional()
 		.describe(
-			"TOTAL amount needed for everyone being served (already scaled to the number of servings). Convert spoons and cups to g or ml. Use grams for loose produce sold by weight (onion, garlic, peppers) and pcs only for items priced per piece. Enables costing.",
+			"TOTAL amount needed for everyone being served (already scaled to the number of servings). Convert spoons and cups to g or ml. Prefer grams, and use the same unit for an ingredient in every meal. pcs also works for loose produce sold by the piece (2 onions, 1 whole garlic bulb, not cloves) and for items priced per piece. Enables costing.",
 		),
 });
+
+export const AvoidBrandsSchema = z
+	.array(z.string().min(1).max(60))
+	.max(20)
+	.optional()
+	.describe("Brands never to pick or show, e.g. ['Xtra']; the next-best product is used instead");
 
 export type Ingredient = z.infer<typeof IngredientSchema>;
 

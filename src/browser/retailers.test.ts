@@ -96,11 +96,83 @@ test("S-Kaupat: store pages are read with their cursor, and a changed format fai
 	const last = sKaupat.parseStorePage(await fixture("s-kaupat-stores-page2.json"));
 	expect([last.cursor, last.stores.map((s) => s.name)]).toEqual([null, ["Prisma Kaleva"]]);
 
-	// an expired persisted query, or a renamed field, must be an error rather than an empty list
-	const expired = await fixture("s-kaupat-persisted-query-not-found.json");
-	expect(() => sKaupat.parseSearchResponse(expired, "maito", "1")).toThrow(ZodError);
+	// a refused query, or a renamed field, must be an error rather than an empty list
+	const refused = { errors: [{ message: "Cannot query field" }] };
+	expect(() => sKaupat.parseSearchResponse(refused, "maito", "1")).toThrow(ZodError);
 	expect(() => sKaupat.parseStorePage({ data: { searchStores: { stores: [] } } })).toThrow(
 		ZodError,
+	);
+});
+
+test("S-Kaupat: one search also answers aisles, allergens and nutrition, offers and weights", async () => {
+	serve(await fixture("s-kaupat-search-details.json"));
+	const tricky = 'lohi") { id } "';
+	const { products } = await sKaupat.searchProducts(tricky, "613756972", 6);
+	expect(requested).toHaveLength(1);
+	// what the user typed travels as a variable and never becomes part of the query
+	const params = new URL(requested[0] ?? "").searchParams;
+	expect(params.get("query")).not.toContain("lohi");
+	expect(JSON.parse(params.get("variables") ?? "").queryString).toBe(tricky);
+
+	const [trout, onion, potato, salmon, , sausage] = products;
+	expect(trout).toMatchObject({ soldByWeight: true, price: 24.9 });
+	expect(trout?.pieceWeightKg).toBeUndefined();
+	expect(onion).toMatchObject({ pieceWeightKg: 0.136 });
+	expect(onion?.offer).toBeUndefined();
+	expect(potato?.offer).toEqual({ label: "2 kpl = 3 €", multiBuy: { quantity: 2, price: 3 } });
+	expect(salmon?.offer).toMatchObject({ label: "Kampanja", validUntil: "2026-12-24" });
+	expect(salmon?.offer?.regularPrice).toBeGreaterThan(salmon?.price ?? 0);
+
+	for (const product of products) {
+		expect((await getProductLocation(product.id, "613756972")).status).toBe("found");
+		expect((await getProductAllergens(product.id, "613756972")).status).toBe("ok");
+		await getProductNutrition(product.id, "613756972");
+	}
+	expect(requested).toHaveLength(1);
+
+	// nutmeg in a sausage is not a nut; an onion without any label data is unknown, not clean
+	const check = async (id = "") =>
+		matchAvoidTerms(await getProductAllergens(id, "613756972"), ["pähkin", "cashew"]).status;
+	expect(await check(sausage?.id)).toBe("no_match");
+	expect(await check(onion?.id)).toBe("unknown");
+});
+
+test("S-Kaupat: a refused detail field still leaves a working search", async () => {
+	const body = await fixture("s-kaupat-search.json");
+	globalThis.fetch = Object.assign(
+		async (input: Request | URL | string) => {
+			const query = new URL(String(input)).searchParams.get("query") ?? "";
+			requested.push(query);
+			const detailed = query.includes("ingredientStatement");
+			return new Response(JSON.stringify(detailed ? { errors: [] } : body), {
+				status: detailed ? 400 : 200,
+			});
+		},
+		{ preconnect: () => {} },
+	);
+	const { products } = await sKaupat.searchProducts("vain hinnat", "613756972", 2);
+	expect([requested.length, products.length]).toEqual([2, 2]);
+	// and the details that did not come are not remembered as "this product has none"
+	serve({ error: "boom" }, 500);
+	expect((await getProductLocation("6415712000013", "613756972")).status).toBe("unknown");
+});
+
+test("S-Kaupat: generic nut terms skip nutmeg and coconut but never a real nut beside them", () => {
+	const status = (ingredients: string, ...terms: string[]) =>
+		matchAvoidTerms({ status: "ok", allergens: [], ingredients }, terms);
+	expect(status("sianliha, suola, MUSKOTTIPÄHKINÄ", "pähkin").status).toBe("no_match");
+	expect(status("kookospähkinän uute 80 %, vesi", "pähkin").status).toBe("no_match");
+	expect(status("coconut milk, nutmeg", "nut").status).toBe("no_match");
+	expect(status("muskottipähkinä, cashewpähkinä", "pähkin").status).toBe("flagged");
+	expect(status("coconut, peanuts", "nut").status).toBe("flagged");
+	// decomposed ä, as some labels are typed
+	expect(status("saksanpa\u0308hkinä", "pähkin").status).toBe("flagged");
+	// asked for by name, coconut and nutmeg still count
+	expect(status("kookospähkinä", "kookos").status).toBe("flagged");
+	expect(status("nutmeg", "nutmeg").status).toBe("flagged");
+	// a trace warning does not hide the ingredient itself
+	expect(status("Voi sisältää pähkinää. Täyte: hasselpähkinä 10 %.", "pähkin").flags[0]?.kind).toBe(
+		"contains",
 	);
 });
 

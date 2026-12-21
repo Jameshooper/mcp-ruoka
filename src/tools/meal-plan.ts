@@ -4,7 +4,7 @@ import { assessBalance, type PlannedMeal, summarizeNutrition } from "../balance.
 import { getProductAllergens, matchAvoidTerms } from "../browser/s-kaupat-allergens.ts";
 import { getProductLocation } from "../browser/s-kaupat-location.ts";
 import { getProductNutrition } from "../browser/s-kaupat-nutrition.ts";
-import { costProduct, toBase } from "../costing.ts";
+import { costProduct, offerSaving, toBase } from "../costing.ts";
 import {
 	type Macros,
 	macrosFor,
@@ -24,6 +24,7 @@ import {
 } from "../planner.ts";
 import { findRecipe, scaleRecipe } from "../recipe-book.ts";
 import {
+	AvoidBrandsSchema,
 	type Ingredient,
 	IngredientSchema,
 	NutritionSchema,
@@ -171,14 +172,14 @@ async function fillMealNutrition(
 	const targets = meals.filter((m) => !m.nutrition);
 	if (chain !== "s-kaupat" || targets.length === 0) return;
 
-	const productByKey = new Map(shopping.map((l) => [l.item.key, l.choice.product.id]));
+	const productByKey = new Map(shopping.map((l) => [l.item.key, l.choice.product]));
 	const per100 = new Map<string, Per100 | null>();
 	const wanted = new Set<string>();
 	for (const meal of targets) {
 		for (const ingredient of meal.ingredients) {
 			if (!ingredient.quantity) continue;
-			const id = productByKey.get(mergeKey(ingredient, toBase(ingredient.quantity).dimension));
-			if (id) wanted.add(id);
+			const product = productByKey.get(mergeKey(ingredient, toBase(ingredient.quantity).dimension));
+			if (product) wanted.add(product.id);
 		}
 	}
 	await Promise.race([
@@ -198,9 +199,9 @@ async function fillMealNutrition(
 		for (const ingredient of meal.ingredients) {
 			if (!ingredient.quantity) continue;
 			quantified++;
-			const amount = quantityAmount(ingredient.quantity);
-			const id = productByKey.get(mergeKey(ingredient, toBase(ingredient.quantity).dimension));
-			const label = id ? per100.get(id) : undefined;
+			const product = productByKey.get(mergeKey(ingredient, toBase(ingredient.quantity).dimension));
+			const amount = quantityAmount(ingredient.quantity, product?.pieceWeightKg);
+			const label = product ? per100.get(product.id) : undefined;
 			if (amount && label) parts.push(macrosFor(label, amount.amount));
 		}
 		if (parts.length === 0) continue;
@@ -249,7 +250,7 @@ export function registerMealPlanTool(server: McpServer): void {
 		"plan_meals",
 		{
 			description:
-				"Price a whole week's meals at one store as a single shopping list, to plan within a budget and cut food waste. Needs from every meal are pooled per ingredient, so one bag of carrots can serve several dinners; for each ingredient the tool picks the pack combination that covers the total, and reports what is left over and what it is worth. It also reports how much pooling saved compared to buying for each meal separately. You design the menu: call this, then read `wasteAlerts` (leftovers worth using up), `costDrivers` and the budget result, swap or add meals so leftovers get used (e.g. put leftover carrots into another dish), and call it again until the plan fits. Meals come from saved recipes (`recipe`) or inline `ingredients`. Mark staples with pantry: true; the budget covers only items to buy. The plan must also be balanced: every meal needs a protein type (white_meat, red_meat, fish, vegetarian) and vegetables or a salad, and the week should include white meat, red meat and fish with red meat kept in check. Saved recipes carry these tags; for inline meals set `protein` and `vegetables`. Prefer saved recipes (save_recipe first, with the method) so the method and ratings are kept; an inline meal should still pass its `steps`. Read `balance.issues` and fix them (swap meals, add a salad) together with the budget and waste alerts, then call again until `balance.balanced` is true. `nutrition` reports per-portion calories and protein from the recipes' estimates. Pass avoidAllergens to keep flagged products out. Prices are for the chosen store's online selection; stock is not exposed.",
+				"Price a whole week's meals at one store as a single shopping list, to plan within a budget and cut food waste. Needs from every meal are pooled per ingredient, so one bag of carrots can serve several dinners; for each ingredient the tool picks the pack combination that covers the total, and reports what is left over and what it is worth. It also reports how much pooling saved compared to buying for each meal separately. You design the menu: call this, then read `wasteAlerts` (leftovers worth using up), `costDrivers` and the budget result, swap or add meals so leftovers get used (e.g. put leftover carrots into another dish), and call it again until the plan fits. Meals come from saved recipes (`recipe`) or inline `ingredients`. Mark staples with pantry: true; the budget covers only items to buy. The plan must also be balanced: every meal needs a protein type (white_meat, red_meat, fish, vegetarian) and vegetables or a salad, and the week should include white meat, red meat and fish with red meat kept in check. Saved recipes carry these tags; for inline meals set `protein` and `vegetables`. Prefer saved recipes (save_recipe first, with the method) so the method and ratings are kept; an inline meal should still pass its `steps`. Read `balance.issues` and fix them (swap meals, add a salad) together with the budget and waste alerts, then call again until `balance.balanced` is true. `nutrition` reports per-portion calories and protein from the recipes' estimates. Pass avoidAllergens to keep flagged products out. Pass avoidBrands to keep brands out. `allergensUnverified` lists chosen products whose label the store does not show: tell the user to check those. Lines on offer carry `offer` with its end date (validUntil): mention it if a meal is shopped for after that date. Prices are for the chosen store's online selection; stock is not exposed.",
 			annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 			inputSchema: z.object({
 				chain: z.enum(["k-ruoka", "s-kaupat"]),
@@ -278,6 +279,7 @@ export function registerMealPlanTool(server: McpServer): void {
 					.max(15)
 					.optional()
 					.describe("Finnish and English terms to keep out, as in find_recipe_ingredients"),
+				avoidBrands: AvoidBrandsSchema,
 				includeLocation: z
 					.boolean()
 					.optional()
@@ -318,6 +320,7 @@ export function registerMealPlanTool(server: McpServer): void {
 			budget,
 			preference,
 			avoidAllergens,
+			avoidBrands,
 			includeLocation,
 			saveAs,
 			requireProteins,
@@ -345,15 +348,17 @@ export function registerMealPlanTool(server: McpServer): void {
 
 			const { merged, unquantified } = mergeIngredients(inputs);
 			const searched = await mapPool(merged, chain === "s-kaupat" ? 4 : 1, (item) =>
-				resolveIngredient({ english: item.english, finnish: item.finnish }, chain, storeId, 5).then(
-					(result) => ({ item, result }),
-				),
+				resolveIngredient(
+					{ english: item.english, finnish: item.finnish },
+					chain,
+					storeId,
+					5,
+					avoidBrands,
+				).then((result) => ({ item, result })),
 			);
 
 			const avoidTerms = avoidAllergens ?? [];
-			// Only the product that would be bought is checked, then the next best if it is flagged:
-			// checking every candidate of every ingredient is ~5x the requests and trips the
-			// chain's rate limit on big plans
+			// The product that would be bought is checked, then the next best if it is flagged
 			const lines = await mapPool(
 				searched,
 				chain === "s-kaupat" ? 4 : 1,
@@ -422,6 +427,14 @@ export function registerMealPlanTool(server: McpServer): void {
 				leftover: formatAmount(l.item.dimension, l.choice.leftover),
 				leftoverValue: l.choice.leftoverValue,
 				usedIn: l.item.uses.map((u) => `${u.meal}: ${u.quantity.amount} ${u.quantity.unit}`),
+				...(l.choice.product.soldByWeight && { soldByWeight: true }),
+				...(l.choice.product.offer && {
+					offer: l.choice.product.offer,
+					offerSaving: offerSaving(l.choice.product, {
+						packages: l.choice.packages,
+						basketCost: l.choice.cost,
+					}),
+				}),
 				...(l.choice.product.location !== undefined && { location: l.choice.product.location }),
 			});
 
@@ -439,6 +452,20 @@ export function registerMealPlanTool(server: McpServer): void {
 						`${formatAmount(r.item.dimension, r.choice.leftover)} of ${r.item.english} left over (about ${r.choice.leftoverValue.toFixed(2)} EUR): use it in another meal`,
 				);
 
+			// Without this the list would look fully checked when some labels could not be read
+			const allergensUnverified = shopping.flatMap((l) =>
+				avoidTerms.length > 0 && l.choice.product.allergenCheck?.status !== "no_match"
+					? [
+							{
+								ingredient: l.item.english,
+								product: l.choice.product.name,
+								reason:
+									l.choice.product.allergenCheck?.note ?? "the store's label could not be checked",
+							},
+						]
+					: [],
+			);
+
 			const costDrivers = [...buy]
 				.sort((a, b) => b.choice.cost - a.choice.cost)
 				.slice(0, 5)
@@ -452,7 +479,9 @@ export function registerMealPlanTool(server: McpServer): void {
 						l.result.status === "error"
 							? `lookup failed: ${l.result.error ?? "unknown error"}`
 							: l.result.products.length === 0
-								? "not found in this store"
+								? l.result.avoidedBrand
+									? "only avoided brands found in this store"
+									: "not found in this store"
 								: l.excludedByAllergen === l.result.products.length
 									? "every candidate matches an avoided allergen"
 									: "price or unit not comparable",
@@ -491,6 +520,15 @@ export function registerMealPlanTool(server: McpServer): void {
 				}),
 				nutrition: summarizeNutrition(resolvedMeals),
 				costDrivers,
+				...(buy.some((l) => l.choice.product.offer) && {
+					offerSavings: sum(buy, (l) =>
+						offerSaving(l.choice.product, {
+							packages: l.choice.packages,
+							basketCost: l.choice.cost,
+						}),
+					),
+				}),
+				...(allergensUnverified.length > 0 && { allergensUnverified }),
 				...(missing.length > 0 && { missing }),
 				...(unquantified.length > 0 && { unquantified }),
 				note: "Totals are whole packs. leftoverValue prices the unused part at the product's unit price. no_match on allergens is not a safety guarantee: check labels.",

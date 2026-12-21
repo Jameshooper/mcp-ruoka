@@ -68,10 +68,13 @@ export function parseNutrients(
 	};
 }
 
-// Grams (or millilitres) of the product used; pieces cannot be converted without a weight.
+// Grams (or millilitres) of the product used; pieces need the product's average piece weight.
 // Litres are treated as kilograms, which is close enough for water-based foods and a few
 // percent off for oils.
-export function quantityAmount(quantity: Quantity): { amount: number; basis: "g" | "ml" } | null {
+export function quantityAmount(
+	quantity: Quantity,
+	pieceWeightKg?: number,
+): { amount: number; basis: "g" | "ml" } | null {
 	switch (quantity.unit) {
 		case "g":
 			return { amount: quantity.amount, basis: "g" };
@@ -82,7 +85,7 @@ export function quantityAmount(quantity: Quantity): { amount: number; basis: "g"
 		case "l":
 			return { amount: quantity.amount * 1000, basis: "ml" };
 		case "pcs":
-			return null;
+			return pieceWeightKg ? { amount: quantity.amount * pieceWeightKg * 1000, basis: "g" } : null;
 	}
 }
 

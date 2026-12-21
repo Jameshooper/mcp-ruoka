@@ -1,6 +1,8 @@
 import { fetchWithRetry } from "./http-retry.ts";
-import { API_TIMEOUT, API_URL, ORIGIN } from "./s-kaupat.ts";
 
+export const ORIGIN = "https://www.s-kaupat.fi";
+const API_URL = "https://api.s-kaupat.fi/";
+const API_TIMEOUT = 15_000;
 const UA =
 	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 const MAX_CONCURRENT = 6;
@@ -28,9 +30,24 @@ function release(): void {
 	else active--;
 }
 
-// The site's own pages read product fields from this GraphQL endpoint, which accepts plain GET
-// queries from browser-like clients (a POST is rejected by its CDN). Naming the fields here
-// avoids the persisted-query hashes used for search.
+// The endpoint accepts plain GET queries from browser-like clients (a POST is rejected by its CDN).
+// User text belongs in `variables`, never in the query itself.
+export function requestApi(query: string, variables?: Record<string, unknown>): Promise<Response> {
+	const url = new URL(API_URL);
+	url.searchParams.set("query", query);
+	if (variables) url.searchParams.set("variables", JSON.stringify(variables));
+
+	return fetchWithRetry(url, {
+		headers: {
+			Origin: ORIGIN,
+			Referer: `${ORIGIN}/`,
+			"User-Agent": UA,
+			Accept: "application/json",
+		},
+		signal: AbortSignal.timeout(API_TIMEOUT),
+	});
+}
+
 export async function fetchProductFields(
 	selection: string,
 	ean: string,
@@ -38,21 +55,11 @@ export async function fetchProductFields(
 ): Promise<unknown> {
 	if (!isValidId(ean) || !isValidId(storeId)) throw new Error("Invalid product or store ID");
 
-	const query = `{ product(id: "${ean}", storeId: "${storeId}", fallbackToGlobal: true, includeAgeLimitedByAlcohol: true) { ean storeId ${selection} } }`;
-	const url = new URL(API_URL);
-	url.searchParams.set("query", query);
-
 	await acquire();
 	try {
-		const response = await fetchWithRetry(url, {
-			headers: {
-				Origin: ORIGIN,
-				Referer: `${ORIGIN}/`,
-				"User-Agent": UA,
-				Accept: "application/json",
-			},
-			signal: AbortSignal.timeout(API_TIMEOUT),
-		});
+		const response = await requestApi(
+			`{ product(id: "${ean}", storeId: "${storeId}", fallbackToGlobal: true, includeAgeLimitedByAlcohol: true) { ean storeId ${selection} } }`,
+		);
 		if (!response.ok) throw new Error(`S-Kaupat API HTTP ${response.status}`);
 		return await response.json();
 	} finally {

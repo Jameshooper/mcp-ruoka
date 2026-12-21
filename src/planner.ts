@@ -114,10 +114,10 @@ export function choosePack(
 
 	for (const product of candidates) {
 		const cost = costProduct(product, need);
-		const size = packSizeBase(product);
-		if (!isOk(cost) || !size || size.dimension !== item.dimension) continue;
+		const size = packSizeBase(product, item.dimension);
+		if (!isOk(cost) || !size) continue;
 
-		const leftover = Math.max(cost.packages * size.size - item.need, 0);
+		const leftover = product.soldByWeight ? 0 : Math.max(cost.packages * size.size - item.need, 0);
 		const separateCost = item.uses.reduce((sum, use) => {
 			const own = costProduct(product, use.quantity);
 			return sum + (isOk(own) ? own.basketCost : 0);

@@ -9,6 +9,16 @@ const CARROTS = [
 	{ name: "Carrots 1 kg", price: 1.19, unitPrice: "1,19 €/kg", id: "111" },
 	{ name: "Carrots 500 g", price: 0.95, unitPrice: "1,90 €/kg", id: "112" },
 ];
+const TOMATOES = [
+	{
+		name: "Xtra tomaattimurska 400 g",
+		price: 0.4,
+		unitPrice: "1,00 €/kg",
+		id: "311",
+		brand: "Xtra",
+	},
+	{ name: "Mutti tomaattimurska 400 g", price: 1.6, unitPrice: "4,00 €/kg", id: "312" },
+];
 const RICE = [{ name: "Rice 1 kg", price: 2.75, unitPrice: "2,75 €/kg", id: "211" }];
 
 mock.module("./search.ts", () => ({
@@ -16,10 +26,19 @@ mock.module("./search.ts", () => ({
 	runSearch: async (_chain: string, query: string) => {
 		if (query === "rikki") throw new Error("S-Kaupat API HTTP 403");
 		return {
-			products: (query === "porkkana" ? CARROTS : query === "riisi" ? RICE : []).map((p) => ({
+			products: (query === "porkkana"
+				? CARROTS
+				: query === "riisi"
+					? RICE
+					: query === "tomaattimurska"
+						? TOMATOES
+						: query === "vain-xtra"
+							? TOMATOES.slice(0, 1)
+							: []
+			).map((p) => ({
+				brand: null,
 				...p,
 				imageUrl: null,
-				brand: null,
 				category: null,
 				url: `https://www.s-kaupat.fi/tuote/${p.id}`,
 			})),
@@ -133,6 +152,50 @@ test("a saved recipe and an inline meal share one pack of carrots", async () => 
 	// 600 g of the 1 kg rice is unused; the 100 g of carrots left over is too small to flag
 	expect(out.waste.alerts).toHaveLength(1);
 	expect(out.waste.alerts[0]).toContain("rice");
+});
+
+test("an avoided brand is never planned, and products without label data are listed", async () => {
+	const client = await connect();
+	const plan = async (extra: Record<string, unknown>) =>
+		parse(
+			await client.callTool({
+				name: "plan_meals",
+				arguments: {
+					chain: "s-kaupat",
+					storeId: "1",
+					meals: [
+						{
+							name: "Mon",
+							servings: 2,
+							ingredients: [
+								{
+									english: "crushed tomatoes",
+									finnish: ["tomaattimurska"],
+									quantity: { amount: 400, unit: "g" },
+								},
+								{
+									english: "own brand",
+									finnish: ["vain-xtra"],
+									quantity: { amount: 400, unit: "g" },
+								},
+							],
+						},
+					],
+					...extra,
+				},
+			}),
+		);
+
+	expect((await plan({})).toBuy.lines[0].product).toStartWith("Xtra");
+	const out = await plan({ avoidBrands: ["xtra"], avoidAllergens: ["cashew"] });
+	expect(out.toBuy.lines.map((l: { product: string }) => l.product)).toEqual([
+		"Mutti tomaattimurska 400 g",
+	]);
+	expect(out.missing).toEqual([
+		{ ingredient: "own brand", reason: "only avoided brands found in this store" },
+	]);
+	expect(out.allergensUnverified).toHaveLength(1);
+	expect(out.allergensUnverified[0]).toMatchObject({ ingredient: "crushed tomatoes" });
 });
 
 test("an unknown recipe is reported, not guessed", async () => {

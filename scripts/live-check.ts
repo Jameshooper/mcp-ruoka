@@ -21,6 +21,9 @@ import { type CheckResult, expectThat, requires, runCheck, summarize } from "../
 const OUT = process.env.LIVE_CHECK_OUT ?? "live-check-output";
 // Prisma Linnainmaa, Tampere: a large store that has always had an online selection
 const S_KAUPAT_STORE = "613756972";
+// The search above already answers the details for its own store from cache, so the per-product
+// lookups are checked against another store (Prisma Kaari, Helsinki)
+const S_KAUPAT_LOOKUP_STORE = "513971200";
 const RETAILER_HOST = /(^|\.)(s-kaupat\.fi|k-ruoka\.fi|alko\.fi)$/;
 
 await mkdir(OUT, { recursive: true });
@@ -72,13 +75,22 @@ results.push(
 			"No product has a price",
 		);
 		ean = result.products.find((p) => /^\d+$/.test(p.id))?.id;
+		const before = statuses.length;
+		if (ean) await getProductLocation(ean, S_KAUPAT_STORE);
+		expectThat(statuses.length === before, "The search answer no longer carries product details");
 		return `${result.products.length} products, e.g. ${result.products[0]?.name} ${result.products[0]?.price} €`;
 	}),
 );
 for (const [check, lookup] of [
-	["aisle", async (id: string) => (await getProductLocation(id, S_KAUPAT_STORE)).status],
-	["allergens", async (id: string) => (await getProductAllergens(id, S_KAUPAT_STORE)).status],
-	["nutrition", async (id: string) => (await getProductNutrition(id, S_KAUPAT_STORE)).status],
+	["aisle", async (id: string) => (await getProductLocation(id, S_KAUPAT_LOOKUP_STORE)).status],
+	[
+		"allergens",
+		async (id: string) => (await getProductAllergens(id, S_KAUPAT_LOOKUP_STORE)).status,
+	],
+	[
+		"nutrition",
+		async (id: string) => (await getProductNutrition(id, S_KAUPAT_LOOKUP_STORE)).status,
+	],
 ] as const) {
 	results.push(
 		await runCheck("S-Kaupat", `product ${check}`, async () => {

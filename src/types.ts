@@ -17,9 +17,21 @@ export interface AllergenFlag {
 export interface AllergenCheck {
 	status: "flagged" | "no_match" | "unknown" | "pending";
 	flags: AllergenFlag[];
+	note?: string;
 }
 
 export type LocationStatus = "found" | "none" | "unknown" | "pending";
+
+export interface ProductOffer {
+	// The store's own wording, e.g. "Kampanja" or "2 kpl = 3 €"
+	label: string;
+	// Set when the price itself is reduced; `price` is then already the offer price
+	regularPrice?: number;
+	validUntil?: string;
+	lowest30DayPrice?: number;
+	// "2 for 3 €": this many packs together cost `price`
+	multiBuy?: { quantity: number; price: number };
+}
 
 export interface Product {
 	name: string;
@@ -31,6 +43,11 @@ export interface Product {
 	category: string | null;
 	abv?: number | null;
 	url?: string | null;
+	offer?: ProductOffer;
+	// Counter goods (fish, meat): `price` is for 1 kg and you buy the exact amount you need
+	soldByWeight?: true;
+	// Average weight of one piece of loose produce, which makes a need in pieces priceable
+	pieceWeightKg?: number;
 	location?: ProductLocation | null;
 	locationStatus?: LocationStatus;
 	allergenCheck?: AllergenCheck;

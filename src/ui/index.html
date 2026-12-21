@@ -749,7 +749,7 @@ function storeParams(store) {
 }
 
 // Built in rather than a config default: Home Assistant keeps an option's saved value, so a changed default would never reach an existing install
-const BASE_RULES = "Never choose Xtra own-brand products. Only add vegetables to a dish if it normally has them; a side vegetable or salad is fine otherwise. For a dish cooked sous vide, save its sousVide settings starting from a preset (list_sous_vide_presets), adjusting the thickness to the actual cut; only call it safe when sous_vide_status says complete.";
+const BASE_RULES = "Never choose Xtra own-brand products. Pass avoidBrands [\"Xtra\"] to find_recipe_ingredients, plan_meals and search_products. Only add vegetables to a dish if it normally has them; a side vegetable or salad is fine otherwise. For a dish cooked sous vide, save its sousVide settings starting from a preset (list_sous_vide_presets), adjusting the thickness to the actual cut; only call it safe when sous_vide_status says complete.";
 
 function withNote(text) {
   return [text, BASE_RULES, config.promptNote].filter(Boolean).join("\n\n");
@@ -1593,14 +1593,21 @@ function showPlan(id) {
     }
   };
 
+  const offerText = ({ offer, offerSaving }) => [
+    `Offer: ${offer.label}`,
+    offerSaving > 0 ? `save ${euro(offerSaving)}` : "",
+    offer.validUntil ? `until ${offer.validUntil}` : "",
+  ].filter(Boolean).join(" · ");
+
   const lineRow = (line) => {
     const box = el("input", { type: "checkbox" });
     box.checked = checked.has(line.productId);
     const row = el("label", { class: box.checked ? "line done" : "line" },
       box,
       el("span", { class: "text" },
-        `${line.packages} × ${line.product}`,
+        line.soldByWeight ? `${line.packSize} ${line.product}` : `${line.packages} × ${line.product}`,
         el("div", { class: "meta" }, `${line.ingredient}: need ${line.needed}`),
+        line.offer ? el("div", { class: "meta" }, offerText(line)) : "",
       ),
       el("span", { class: "price" }, euro(line.cost)),
     );

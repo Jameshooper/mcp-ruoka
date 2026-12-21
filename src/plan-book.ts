@@ -23,6 +23,18 @@ const LineSchema = z.object({
 	leftover: z.string(),
 	leftoverValue: z.number(),
 	usedIn: z.array(z.string()),
+	// The packs are one exact weighed amount rather than packages to count
+	soldByWeight: z.boolean().optional(),
+	offer: z
+		.object({
+			label: z.string(),
+			regularPrice: z.number().optional(),
+			validUntil: z.string().optional(),
+			lowest30DayPrice: z.number().optional(),
+			multiBuy: z.object({ quantity: z.number(), price: z.number() }).optional(),
+		})
+		.optional(),
+	offerSaving: z.number().optional(),
 	location: z.object({ aisle: z.string().nullable(), floor: z.number().nullable() }).nullish(),
 });
 

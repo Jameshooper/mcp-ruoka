@@ -1,18 +1,27 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
+import { isAvoidedBrand } from "../brands.ts";
 import { getProductAllergens, matchAvoidTerms } from "../browser/s-kaupat-allergens.ts";
 import { getProductLocation } from "../browser/s-kaupat-location.ts";
 import { getProductNutrition } from "../browser/s-kaupat-nutrition.ts";
-import { type CostResult, type CostTotals, costProduct, sumCosts } from "../costing.ts";
+import {
+	type CostResult,
+	type CostTotals,
+	costProduct,
+	offerSaving,
+	type Quantity,
+	sumCosts,
+} from "../costing.ts";
 import { logger } from "../logger.ts";
 import { type Macros, macrosFor, quantityAmount, roundMacros, sumMacros } from "../nutrition.ts";
-import { IngredientSchema } from "../schemas.ts";
+import { AvoidBrandsSchema, IngredientSchema } from "../schemas.ts";
 import { resolveStoreName } from "../store-names.ts";
 import type { Product } from "../types.ts";
 import { runSearch } from "./search.ts";
 
 export interface CostedProduct extends Product {
 	costing?: CostResult;
+	offerSaving?: number;
 }
 
 export interface IngredientResult {
@@ -22,6 +31,8 @@ export interface IngredientResult {
 	matchedTerm: string | null;
 	triedTerms: string[];
 	products: CostedProduct[];
+	// Candidates dropped because of their brand
+	avoidedBrand?: number;
 	error?: string;
 }
 
@@ -139,22 +150,30 @@ export async function resolveIngredient(
 	chain: "k-ruoka" | "s-kaupat",
 	storeId: string,
 	limit: number,
+	avoidBrands: readonly string[] = [],
 ): Promise<IngredientResult> {
 	const triedTerms: string[] = [];
+	// Own-brand products often fill the top of the list, so look further when some will be dropped
+	const searchLimit = avoidBrands.length > 0 ? limit + 10 : limit;
+	let avoidedBrand = 0;
 	try {
 		// Stop at the first term with hits: later terms are lower-confidence fallbacks
 		// and merging them would bury the best match in noise.
 		for (const term of ingredient.finnish) {
 			triedTerms.push(term);
-			const result = await runSearch(chain, term, storeId, limit);
-			if (result.products.length > 0) {
+			const result = await runSearch(chain, term, storeId, searchLimit);
+			const allowed = result.products.filter((p) => !isAvoidedBrand(p, avoidBrands));
+			avoidedBrand += result.products.length - allowed.length;
+			if (allowed.length > 0) {
 				return {
 					english: ingredient.english,
 					pantry: ingredient.pantry === true,
 					status: "found",
 					matchedTerm: term,
 					triedTerms,
-					products: result.products,
+					// Copies: the search answer is cached and shared, and prices for this recipe are added
+					products: allowed.slice(0, limit).map((p) => ({ ...p })),
+					...(avoidedBrand > 0 && { avoidedBrand }),
 				};
 			}
 		}
@@ -165,6 +184,7 @@ export async function resolveIngredient(
 			matchedTerm: null,
 			triedTerms,
 			products: [],
+			...(avoidedBrand > 0 && { avoidedBrand }),
 		};
 	} catch (error) {
 		logger.error({ err: error, ingredient: ingredient.english, chain, storeId }, "Lookup failed");
@@ -193,6 +213,14 @@ interface CostSummary {
 
 function okCost(product: CostedProduct): OkCost | null {
 	return product.costing?.status === "ok" ? product.costing : null;
+}
+
+// The product the recipe is priced and counted with: the first safe one, except that a need in
+// pieces skips bags and packs, whose number of pieces is unknown
+function chosenProduct(products: CostedProduct[], quantity: Quantity): CostedProduct | undefined {
+	const eligible = products.filter((p) => p.allergenCheck?.status !== "flagged");
+	if (quantity.unit !== "pcs") return eligible[0];
+	return eligible.find((p) => okCost(p)) ?? eligible[0];
 }
 
 function summarizeCosts(
@@ -226,7 +254,8 @@ function summarizeCosts(
 		}
 
 		const costed = eligible.flatMap((p) => okCost(p) ?? []);
-		const first = eligible[0] && okCost(eligible[0]);
+		const chosen = chosenProduct(result.products, quantity);
+		const first = chosen && okCost(chosen);
 		const lowest = costed.reduce<OkCost | null>(
 			(best, c) => (!best || c.basketCost < best.basketCost ? c : best),
 			null,
@@ -253,7 +282,7 @@ function summarizeCosts(
 			(pantry
 				? "Pantry staples only: not part of the shopping total. "
 				: "Items to buy only, pantry staples excluded. ") +
-			"basketTotal = whole packs you must buy; usedTotal = pro-rata cost of just the amounts the recipe uses. topMatch uses each ingredient's first search result, cheapest the lowest basket cost among the candidates returned; candidates matching an avoided allergen are never used.",
+			"basketTotal = whole packs you must buy; usedTotal = pro-rata cost of just the amounts the recipe uses. topMatch uses each ingredient's first usable search result, cheapest the lowest basket cost among the candidates returned; candidates matching an avoided allergen are never used.",
 	};
 }
 
@@ -282,14 +311,15 @@ async function nutritionReport(
 		const quantity = ingredients[i]?.quantity;
 		if (!quantity)
 			return notCounted.push({ ingredient: result.english, reason: "no quantity given" });
-		const amount = quantityAmount(quantity);
+		const eligible = result.products.filter((p) => p.allergenCheck?.status !== "flagged");
+		const pieceWeightKg = chosenProduct(result.products, quantity)?.pieceWeightKg;
+		const amount = quantityAmount(quantity, pieceWeightKg);
 		if (!amount) {
 			return notCounted.push({
 				ingredient: result.english,
-				reason: "quantity in pieces: give grams to count it",
+				reason: "quantity in pieces and no piece weight known: give grams to count it",
 			});
 		}
-		const eligible = result.products.filter((p) => p.allergenCheck?.status !== "flagged");
 		for (const product of eligible.slice(0, 3)) {
 			const nutrition = await getProductNutrition(product.id, storeId);
 			if (nutrition.per100) {
@@ -355,7 +385,7 @@ export function registerRecipeTool(server: McpServer): void {
 		"find_recipe_ingredients",
 		{
 			description:
-				"Check a recipe's ingredients against one K-Ruoka or S-Kaupat store. You (the caller) translate each English ingredient into Finnish store terms; this tool searches each ingredient's terms in order against the store's selection and reports the first term that matches, with candidate products and prices. Mark staples the cook likely already owns (oil, salt, sugar, common dried spices) with pantry: true; they are still looked up and priced, but returned with pantry: true and costed separately in pantryCost, while cost covers only what must be bought, so present two lists and two totals. Give each ingredient's total quantity (scaled for the number of servings) and the servings count to also get costs: per product the packs needed and basket vs used cost, and recipe totals including per person. Pass avoidAllergens (Finnish and English terms) to check every candidate's declared allergens and ingredients and keep flagged ones out of the cost totals. To pick the store for a requested location, call get_stores with the city first. A product appearing here means it is in that store's selection as listed on the chain's site; real-time shelf stock is not exposed. With includeNutrition (S-Kaupat only) it also calculates the recipe's calories, protein, carbs and fat per portion from the store's nutrition labels, which is more accurate than estimating: use those figures when saving the recipe. With servings and quantities it also returns estimatedCost (the meal's price per portion and in total when looked up): pass it unchanged to save_recipe so the recipe keeps its price. With includeLocation (S-Kaupat only) the top candidate(s) per ingredient also get their in-store aisle and floor. Each carries locationStatus: found, none (the store lists no aisle), unknown (lookup failed) or pending (still loading when the call's time budget ran out: repeat the same call shortly and it will be answered from cache).",
+				"Check a recipe's ingredients against one K-Ruoka or S-Kaupat store. You (the caller) translate each English ingredient into Finnish store terms; this tool searches each ingredient's terms in order against the store's selection and reports the first term that matches, with candidate products and prices. Mark staples the cook likely already owns (oil, salt, sugar, common dried spices) with pantry: true; they are still looked up and priced, but returned with pantry: true and costed separately in pantryCost, while cost covers only what must be bought, so present two lists and two totals. Give each ingredient's total quantity (scaled for the number of servings) and the servings count to also get costs: per product the packs needed and basket vs used cost, and recipe totals including per person. Pass avoidAllergens (Finnish and English terms) to check every candidate's declared allergens and ingredients and keep flagged ones out of the cost totals. Pass avoidBrands to keep brands out altogether. An allergenCheck of unknown means the store lists no label data or the lookup failed: never present it as safe. Products on offer carry `offer` (already used in the costs) and offerSaving; mention the good ones and their end date. To pick the store for a requested location, call get_stores with the city first. A product appearing here means it is in that store's selection as listed on the chain's site; real-time shelf stock is not exposed. With includeNutrition (S-Kaupat only) it also calculates the recipe's calories, protein, carbs and fat per portion from the store's nutrition labels, which is more accurate than estimating: use those figures when saving the recipe. With servings and quantities it also returns estimatedCost (the meal's price per portion and in total when looked up): pass it unchanged to save_recipe so the recipe keeps its price. With includeLocation (S-Kaupat only) the top candidate(s) per ingredient also get their in-store aisle and floor. Each carries locationStatus: found, none (the store lists no aisle), unknown (lookup failed) or pending (still loading when the call's time budget ran out: repeat the same call shortly and it will be answered from cache).",
 			annotations: { readOnlyHint: true, openWorldHint: true },
 			inputSchema: z.object({
 				chain: z.enum(["k-ruoka", "s-kaupat"]).describe("Which chain's store to check"),
@@ -406,6 +436,7 @@ export function registerRecipeTool(server: McpServer): void {
 					.describe(
 						"With includeLocation: how many of each ingredient's top candidates get a shelf lookup (default: 3).",
 					),
+				avoidBrands: AvoidBrandsSchema,
 				limitPerIngredient: z
 					.number()
 					.int()
@@ -423,6 +454,7 @@ export function registerRecipeTool(server: McpServer): void {
 			ingredients,
 			servings,
 			avoidAllergens,
+			avoidBrands,
 			limitPerIngredient,
 			includeLocation,
 			includeNutrition,
@@ -432,7 +464,7 @@ export function registerRecipeTool(server: McpServer): void {
 
 			// K-Ruoka shares a single browser page, so only S-Kaupat searches run in parallel
 			const results = await mapPool(ingredients, chain === "s-kaupat" ? 4 : 1, (ingredient) =>
-				resolveIngredient(ingredient, chain, storeId, limitPerIngredient),
+				resolveIngredient(ingredient, chain, storeId, limitPerIngredient, avoidBrands),
 			);
 
 			const avoidTerms = avoidAllergens ?? [];
@@ -461,7 +493,12 @@ export function registerRecipeTool(server: McpServer): void {
 			for (const [i, result] of results.entries()) {
 				const quantity = ingredients[i]?.quantity;
 				if (!quantity) continue;
-				for (const product of result.products) product.costing = costProduct(product, quantity);
+				for (const product of result.products) {
+					product.costing = costProduct(product, quantity);
+					const saving =
+						product.costing.status === "ok" ? offerSaving(product, product.costing) : 0;
+					if (saving > 0) product.offerSaving = saving;
+				}
 			}
 			const nutrition =
 				chain === "s-kaupat" && includeNutrition

@@ -83,42 +83,75 @@ export function describePack(dimension: Dimension, size: number): string {
 	}
 }
 
+export type PricedProduct = Pick<
+	Product,
+	"price" | "unitPrice" | "offer" | "soldByWeight" | "pieceWeightKg"
+>;
+
+// One pack in the unit the need is given in (kg, l or pieces), or null when they cannot be compared.
 // Pack size comes from price / unit price because product names carry it in inconsistent
 // formats ("380/230 g", "4x28g", "0,5 l"). For canned goods the unit price is per drained
 // weight, which is the usable amount anyway.
-export function costProduct(
-	product: Pick<Product, "price" | "unitPrice">,
-	quantity: Quantity,
-): CostResult {
+export function packSizeBase(
+	product: PricedProduct,
+	dimension: Dimension,
+): { size: number; perBase: number } | null {
 	const unitPrice = parseUnitPrice(product.unitPrice);
-	if (product.price == null || product.price <= 0 || !unitPrice) return { status: "no_price" };
+	if (product.price == null || product.price <= 0 || !unitPrice) return null;
+	if (unitPrice.dimension === dimension) {
+		return { size: product.price / unitPrice.perBase, perBase: unitPrice.perBase };
+	}
+	// Loose produce is priced per piece at its average weight, so a need in pieces is a count of them
+	if (dimension === "count" && product.pieceWeightKg) return { size: 1, perBase: product.price };
+	return null;
+}
 
+function priceOfPacks(product: PricedProduct, price: number, packages: number): number {
+	const deal = product.offer?.multiBuy;
+	if (!deal || deal.quantity < 2 || deal.price >= deal.quantity * price) return packages * price;
+	return Math.floor(packages / deal.quantity) * deal.price + (packages % deal.quantity) * price;
+}
+
+export function costProduct(product: PricedProduct, quantity: Quantity): CostResult {
 	const need = toBase(quantity);
-	if (need.dimension !== unitPrice.dimension) return { status: "unit_mismatch" };
+	const pack = packSizeBase(product, need.dimension);
+	if (product.price == null || product.price <= 0 || !parseUnitPrice(product.unitPrice))
+		return { status: "no_price" };
+	if (!pack) return { status: "unit_mismatch" };
 
-	const packSize = product.price / unitPrice.perBase;
-	const packages = Math.max(1, Math.ceil(need.value / packSize - PACK_TOLERANCE));
+	if (product.soldByWeight) {
+		const cost = round2(need.value * pack.perBase);
+		return {
+			status: "ok",
+			packSize: describePack(need.dimension, need.value),
+			packages: 1,
+			basketCost: cost,
+			usedCost: cost,
+		};
+	}
 
+	const packages = Math.max(1, Math.ceil(need.value / pack.size - PACK_TOLERANCE));
+	const basketCost = priceOfPacks(product, product.price, packages);
+	// A bundle deal lowers what every gram in it costs
+	const dealFactor = basketCost / (packages * product.price);
 	return {
 		status: "ok",
-		packSize: describePack(need.dimension, packSize),
+		packSize: describePack(need.dimension, pack.size),
 		packages,
-		basketCost: round2(packages * product.price),
-		usedCost: round2(need.value * unitPrice.perBase),
+		basketCost: round2(basketCost),
+		usedCost: round2(need.value * pack.perBase * dealFactor),
 	};
 }
 
-// Pack size in the base unit (kg, l or pieces), or null when the unit price is unusable
-export function packSizeBase(
-	product: Pick<Product, "price" | "unitPrice">,
-): { size: number; dimension: Dimension; perBase: number } | null {
-	const unitPrice = parseUnitPrice(product.unitPrice);
-	if (product.price == null || product.price <= 0 || !unitPrice) return null;
-	return {
-		size: product.price / unitPrice.perBase,
-		dimension: unitPrice.dimension,
-		perBase: unitPrice.perBase,
-	};
+// What the offer takes off this purchase compared to the normal price
+export function offerSaving(
+	product: PricedProduct,
+	cost: { packages: number; basketCost: number },
+): number {
+	if (!product.offer || !product.price) return 0;
+	const regular = product.offer.regularPrice ?? product.price;
+	const packs = product.soldByWeight ? cost.basketCost / product.price : cost.packages;
+	return Math.max(round2(packs * regular - cost.basketCost), 0);
 }
 
 export interface CostTotals {
