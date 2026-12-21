@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseSearchResponse } from "./browser/alko.ts";
 import { resetGuardForTests, tuning } from "./browser/http-retry.ts";
-import { findOfferPages, parseOfferPage } from "./browser/lidl.ts";
+import { fetchOffers, findOfferPages, parseOfferPage, parseSearchPage } from "./browser/lidl.ts";
 import { fetchStoreOffers, parseCategoryPages } from "./browser/s-kaupat-offers.ts";
 import { currentOffers, fromStoreOffer, resetOffersForTests } from "./offers.ts";
 import type { ShopOffer } from "./types.ts";
@@ -46,7 +46,8 @@ test("Lidl: food tiles become offers, with bundles, per-kilo prices and app pric
 	expect(chicken?.savingPercent).toBeUndefined();
 	expect(chicken?.needsApp).toBeUndefined();
 	// Pet food and clothes are on the same pages
-	expect(offers).toHaveLength(4);
+	expect(offers.filter((o) => !o.middleAisle)).toHaveLength(4);
+	expect(offers.filter((o) => o.middleAisle).length).toBeGreaterThan(0);
 });
 
 test("Lidl: a changed tile format is an error, not a week without offers", () => {
@@ -62,6 +63,85 @@ test("Lidl: offer pages are found once each, whichever address links to them", (
 		"/c/store/viikon-tarjoukset/a200",
 		"/c/store/maukas-joulu-se-kannattaa/a300",
 	]);
+});
+
+const searchTile = (fullTitle: string, group: string, extra: object = {}) => ({
+	gridbox: {
+		data: {
+			productId: Bun.hash.crc32(fullTitle),
+			fullTitle,
+			category: "Food",
+			keyfacts: { wonCategoryPrimary: `Tarpeen maailmat/${group}` },
+			storeStartDate: Date.parse("2026-12-17T00:00:00+02:00") / 1000,
+			storeEndDate: Date.parse("2026-12-23T23:59:59+02:00") / 1000,
+			regionsPrices: { 1: { currentPrice: { price: 2.49 } } },
+			...extra,
+		},
+	},
+});
+
+test("Lidl: the product search gives the magazine's dated food, wherever Lidl has filed it", () => {
+	const { offers } = parseSearchPage({
+		numFound: 7,
+		items: [
+			searchTile("DULANO Salami", "Ruoka ja muut elintarvikkeet/Lihat/Leikkeleet"),
+			searchTile("JOULUAITTA Porkkanalaatikko", "Lemmikit/Jyrsijät ja pieneläimet"),
+			searchTile("Glühwein", "Alkoholijuomat/Viini/Punaviini"),
+			searchTile("Koiran patee", "Ruoka ja muut elintarvikkeet/Lemmikkitarvikkeet/Koiranruoka"),
+			searchTile("Neulepusero", "Muoti ja asusteet/Naistenvaatteet", { category: "NonFood" }),
+			searchTile("Kahvinkeitin", "Keittiö ja kodinhoito/Keittiölaitteet", {
+				category: "NonFood",
+				regionsPrices: {},
+			}),
+			// Without dates it is the everyday range, not an offer
+			searchTile("MILBONA Gouda", "Ruoka ja muut elintarvikkeet/Juustot", { storeStartDate: null }),
+		],
+	});
+	expect(offers.filter((o) => o.middleAisle)).toMatchObject([
+		{ name: "Koiran patee", category: "Pets", price: 2.49 },
+		{ name: "Neulepusero", category: "Clothes", price: 2.49 },
+		// Sold in several versions, so the list has no price
+		{ name: "Kahvinkeitin", category: "Kitchen", price: null },
+	]);
+	expect(offers.filter((o) => !o.middleAisle).map((o) => [o.name, o.category])).toEqual([
+		["DULANO Salami", "Meat"],
+		["JOULUAITTA Porkkanalaatikko", "Other food"],
+		["Glühwein", "Drinks"],
+	]);
+	expect(offers[0]).toMatchObject({
+		price: 2.49,
+		validFrom: "2026-12-17",
+		validUntil: "2026-12-23",
+	});
+});
+
+test("Lidl: every search page is read, and an offer that is also on an offer page is listed once", async () => {
+	const html = await fixture("lidl-offers.html");
+	const salami = "Ruoka ja muut elintarvikkeet/Lihat";
+	const [, shared] = /data-grid-data="([^"]*Lohifilee[^"]*)"/.exec(html) ?? [];
+	const lohi = JSON.parse((shared ?? "").replaceAll("&quot;", '"').replaceAll("&amp;", "&"));
+	const searchPages = [
+		[searchTile("Salami", salami), { gridbox: { data: lohi } }],
+		[searchTile("Kinkku", salami)],
+	];
+	const offsets: string[] = [];
+	globalThis.fetch = Object.assign(
+		async (input: string | URL | Request) => {
+			const url = new URL(String(input));
+			if (url.pathname === "/") return new Response(`<a href="/c/viikon-tarjoukset/a1"></a>`);
+			if (url.pathname !== "/q/api/search") return new Response(html);
+			const offset = url.searchParams.get("offset") ?? "";
+			offsets.push(offset);
+			return Response.json({ numFound: 3, items: searchPages[offset === "0" ? 0 : 1] });
+		},
+		{ preconnect: () => {} },
+	);
+	const names = (await fetchOffers()).filter((o) => !o.middleAisle).map((o) => o.name);
+	expect(offsets).toEqual(["0", "2"]);
+	expect(names).toHaveLength(6);
+	expect(names).toContain("Salami");
+	expect(names).toContain("Kinkku");
+	expect(names.filter((name) => name === "Lohifilee")).toHaveLength(1);
 });
 
 async function categoryPage(): Promise<unknown> {

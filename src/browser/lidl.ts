@@ -2,16 +2,21 @@ import * as z from "zod/v4";
 import { logger } from "../logger.ts";
 import type { ShopOffer } from "../types.ts";
 
-// Lidl has no online grocery assortment in Finland, only its weekly offer pages. Each product tile
-// there carries its data as JSON in an attribute.
+// Lidl has no online shop in Finland, only its offers: food and the "middle aisle". They come from two places with
+// the same product data: the weekly offer pages, whose tiles carry it as JSON in an attribute, and
+// the site's product search. Neither has everything. The magazine itself is only pictures and a
+// print PDF, but the products in it are in the search, with the magazine's dates.
 
 const ORIGIN = "https://www.lidl.fi";
 const TIMEOUT = 20_000;
 const MAX_PAGES = 10;
+const SEARCH_PAGE_SIZE = 60;
+const MAX_SEARCH_PAGES = 20;
 const UA =
 	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 const FOOD_ROOT = "Ruoka ja muut elintarvikkeet";
+const ALCOHOL_ROOT = "Alkoholijuomat";
 const CATEGORY_LABELS: Record<string, string> = {
 	"Hedelmät ja vihannekset": "Fruit and vegetables",
 	Lihat: "Meat",
@@ -25,12 +30,22 @@ const CATEGORY_LABELS: Record<string, string> = {
 	Juomat: "Drinks",
 	"Makeiset ja snacksit": "Sweets and snacks",
 };
-const NOT_FOOD = new Set([
-	"Lemmikkitarvikkeet",
-	"Kotitalous",
-	"Kosmetiikka ja hyvinvointi",
-	"Kasvit ja kukat",
-]);
+// These sit under food in Lidl's categories
+const HOUSEHOLD_LABELS: Record<string, string> = {
+	Lemmikkitarvikkeet: "Pets",
+	Kotitalous: "Household and beauty",
+	"Kosmetiikka ja hyvinvointi": "Household and beauty",
+	"Kasvit ja kukat": "Plants",
+};
+const MIDDLE_AISLE_LABELS: Record<string, string> = {
+	"Keittiö ja kodinhoito": "Kitchen",
+	"Koti ja sisustus": "Home",
+	"Muoti ja asusteet": "Clothes",
+	"Vauvat, lapset ja lelut": "Kids and toys",
+	"Remontointi ja puutarha": "Tools and garden",
+	"Urheilu ja vapaa-aika": "Sports and leisure",
+	Lemmikit: "Pets",
+};
 
 const PriceSchema = z.object({
 	price: z.number(),
@@ -44,6 +59,7 @@ const PriceSchema = z.object({
 const TileSchema = z.object({
 	productId: z.number(),
 	fullTitle: z.string(),
+	category: z.string().nullish(),
 	canonicalUrl: z.string().nullish(),
 	keyfacts: z.object({ wonCategoryPrimary: z.string().nullish() }).nullish(),
 	storeStartDate: z.number().nullish(),
@@ -59,28 +75,41 @@ const TileSchema = z.object({
 		.nullish(),
 });
 
+const SearchSchema = z.object({
+	numFound: z.number(),
+	items: z.array(z.object({ gridbox: z.object({ data: z.unknown() }).nullish() })),
+});
+
 const helsinkiDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Helsinki" });
 export const isoDay = (date: Date): string => helsinkiDay.format(date);
 
-function foodCategory(path: string | null | undefined): string | null {
-	const [, root, group] = (path ?? "").split("/");
-	if (root !== FOOD_ROOT || !group || NOT_FOOD.has(group)) return null;
-	return CATEGORY_LABELS[group] ?? "Other food";
+function shelf(tile: z.infer<typeof TileSchema>): { category: string; middleAisle?: true } {
+	const [, root = "", group = ""] = (tile.keyfacts?.wonCategoryPrimary ?? "").split("/");
+	if (root === FOOD_ROOT) {
+		const household = HOUSEHOLD_LABELS[group];
+		if (household) return { category: household, middleAisle: true };
+		return { category: CATEGORY_LABELS[group] ?? "Other food" };
+	}
+	if (root === ALCOHOL_ROOT) return { category: "Drinks" };
+	// Lidl files some food oddly (a carrot casserole under rodent cages), but marks it as food
+	if (tile.category && tile.category !== "NonFood") return { category: "Other food" };
+	return { category: MIDDLE_AISLE_LABELS[root] ?? "Other", middleAisle: true };
 }
 
 function readTile(tile: z.infer<typeof TileSchema>): ShopOffer | null {
-	const category = foodCategory(tile.keyfacts?.wonCategoryPrimary);
+	const { category, middleAisle } = shelf(tile);
 	const region = Object.values(tile.regionsPrices ?? {})[0];
 	const plus = region?.currentLidlPlusPrice?.price;
 	const price = plus ?? region?.currentPrice;
-	if (!category || !price) return null;
+	// Middle aisle products sold in several versions have their prices only on the product page
+	if (!price && !middleAisle) return null;
 
-	const discount = price.discount?.discountText?.trim();
+	const discount = price?.discount?.discountText?.trim();
 	// "4 kpl -35%": both prices are then for the whole bundle
 	const bundle = Number(/^(\d+)\s*kpl\b/i.exec(discount ?? "")?.[1]) || 1;
-	const oldPrice = price.oldPrice ?? (plus ? region?.currentPrice?.price : undefined);
-	const reduced = oldPrice != null && oldPrice > price.price;
-	const details = [price.packaging?.text, price.basePrice?.text]
+	const oldPrice = price?.oldPrice ?? (plus ? region?.currentPrice?.price : undefined);
+	const reduced = price && oldPrice != null && oldPrice > price.price;
+	const details = [price?.packaging?.text, price?.basePrice?.text]
 		.flatMap((text) => (text ?? "").split("|"))
 		.map((text) => text.trim())
 		// "erä" (limited batch) is on most tiles, and the single price is shown as the regular one
@@ -90,9 +119,10 @@ function readTile(tile: z.infer<typeof TileSchema>): ShopOffer | null {
 		id: String(tile.productId),
 		name: tile.fullTitle,
 		category,
-		price: bundle > 1 ? null : price.price,
-		perKg: price.prefix === "€/kg",
-		...(bundle > 1 && { multiBuy: { quantity: bundle, price: price.price } }),
+		price: price && bundle === 1 ? price.price : null,
+		perKg: price?.prefix === "€/kg",
+		...(middleAisle && { middleAisle }),
+		...(price && bundle > 1 && { multiBuy: { quantity: bundle, price: price.price } }),
 		...(reduced && {
 			regularPrice: Math.round((oldPrice / bundle) * 100) / 100,
 			savingPercent: Math.round((1 - price.price / oldPrice) * 100),
@@ -115,14 +145,12 @@ function unescapeHtml(text: string): string {
 	});
 }
 
-export function parseOfferPage(html: string): ShopOffer[] {
+function readTiles(tiles: (() => unknown)[], source: string): ShopOffer[] {
 	const offers: ShopOffer[] = [];
-	let tiles = 0;
 	let unreadable = 0;
-	for (const [, attribute] of html.matchAll(/data-grid-data="([^"]*)"/g)) {
-		tiles++;
+	for (const data of tiles) {
 		try {
-			const offer = readTile(TileSchema.parse(JSON.parse(unescapeHtml(attribute ?? ""))));
+			const offer = readTile(TileSchema.parse(data()));
 			if (offer) offers.push(offer);
 		} catch (err) {
 			unreadable++;
@@ -131,8 +159,38 @@ export function parseOfferPage(html: string): ShopOffer[] {
 	}
 	// One odd tile is skipped; a page of them means the format changed, which must not look like
 	// a week without offers
-	if (unreadable > tiles / 2) throw new Error("Lidl's offer page has a new format");
+	if (unreadable > tiles.length / 2) throw new Error(`Lidl's ${source} has a new format`);
 	return offers;
+}
+
+export function parseOfferPage(html: string): ShopOffer[] {
+	const attributes = [...html.matchAll(/data-grid-data="([^"]*)"/g)];
+	return readTiles(
+		attributes.map(
+			([, attribute]) =>
+				() =>
+					JSON.parse(unescapeHtml(attribute ?? "")),
+		),
+		"offer page",
+	);
+}
+
+export function parseSearchPage(json: unknown): {
+	offers: ShopOffer[];
+	items: number;
+	total: number;
+} {
+	const { items, numFound } = SearchSchema.parse(json);
+	const offers = readTiles(
+		items.map((item) => () => item.gridbox?.data),
+		"product search",
+	);
+	return {
+		// The search also has the everyday range Lidl shows on its site, which has no start date
+		offers: offers.filter((offer) => offer.validFrom),
+		items: items.length,
+		total: numFound,
+	};
 }
 
 // The page addresses change weekly, so they are read from the home page. Theme pages ("Maukas
@@ -147,26 +205,54 @@ export function findOfferPages(html: string): string[] {
 	return [...pages.values()].slice(0, MAX_PAGES);
 }
 
-async function fetchPage(path: string): Promise<string> {
+async function get(path: string): Promise<Response> {
 	const response = await fetch(`${ORIGIN}${path}`, {
 		headers: { "User-Agent": UA, "Accept-Language": "fi" },
 		signal: AbortSignal.timeout(TIMEOUT),
 	});
 	if (!response.ok) throw new Error(`Lidl HTTP ${response.status}`);
-	return response.text();
+	return response;
+}
+
+async function fetchPageOffers(): Promise<ShopOffer[]> {
+	const pages = findOfferPages(await (await get("/")).text());
+	if (pages.length === 0) throw new Error("Lidl's home page links to no offer pages");
+	const offers: ShopOffer[] = [];
+	for (const page of pages) offers.push(...parseOfferPage(await (await get(page)).text()));
+	return offers;
+}
+
+async function fetchSearchOffers(): Promise<ShopOffer[]> {
+	const offers: ShopOffer[] = [];
+	let offset = 0;
+	for (let page = 0; page < MAX_SEARCH_PAGES; page++) {
+		const query = new URLSearchParams({
+			q: "*",
+			assortment: "FI",
+			locale: "fi_FI",
+			version: "v2.0.0",
+			fetchsize: String(SEARCH_PAGE_SIZE),
+			offset: String(offset),
+		});
+		const found = parseSearchPage(await (await get(`/q/api/search?${query}`)).json());
+		offers.push(...found.offers);
+		offset += found.items;
+		if (found.items === 0 || offset >= found.total) break;
+	}
+	return offers;
 }
 
 export async function fetchOffers(): Promise<ShopOffer[]> {
-	const pages = findOfferPages(await fetchPage("/"));
-	if (pages.length === 0) throw new Error("Lidl's home page links to no offer pages");
+	const [onPages, inSearch] = await Promise.all([fetchPageOffers(), fetchSearchOffers()]);
 	const offers = new Map<string, ShopOffer>();
-	for (const page of pages) {
-		for (const offer of parseOfferPage(await fetchPage(page))) {
-			// The same product can be on offer again next week at another price
-			const key = `${offer.id}|${offer.validFrom ?? ""}`;
-			if (!offers.has(key)) offers.set(key, offer);
-		}
+	for (const offer of [...onPages, ...inSearch]) {
+		// The same product can be on offer again next week at another price
+		const key = `${offer.id}|${offer.validFrom ?? ""}`;
+		if (!offers.has(key)) offers.set(key, offer);
 	}
-	logger.info({ pages: pages.length, offers: offers.size }, "Lidl offers read");
+	logger.info(
+		{ onPages: onPages.length, inSearch: inSearch.length, offers: offers.size },
+		"Lidl offers read",
+	);
 	return [...offers.values()];
 }

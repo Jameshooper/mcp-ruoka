@@ -639,13 +639,22 @@ browserTest(
 			multiBuy: { quantity: 4, price: 10 },
 			url: null,
 		};
+		const boots = {
+			id: "3",
+			name: "Talvisaappaat",
+			category: "Clothes",
+			price: null,
+			perKg: false,
+			middleAisle: true,
+			url: "https://www.lidl.fi/p/3",
+		};
 		let asked = 0;
 		await p.route("**/api/offers", (route) => {
 			const ready = asked++ > 0;
 			return route.fulfill({
 				json: {
 					shops: [
-						{ shop: "lidl", name: "Lidl", status: "ready", offers: [salmon] },
+						{ shop: "lidl", name: "Lidl", status: "ready", offers: [salmon, boots] },
 						{
 							shop: "s",
 							name: "Prisma",
@@ -662,6 +671,8 @@ browserTest(
 		await p.waitForSelector(".offer:has-text('Suklaalevy')");
 		expect(await p.textContent(".offer:has-text('Suklaalevy')")).toContain("4 for 10.00 €");
 		expect(await p.textContent("#offer-status")).toBe("");
+		// Things that are not food stay out of the food offers
+		expect(await p.locator(".offer").count()).toBe(2);
 		await p.selectOption("#offer-sort", "saving");
 		expect(await p.textContent(".offer >> nth=0")).toContain("Suklaalevy");
 		await p.selectOption("#offer-shop", "lidl");
@@ -669,6 +680,11 @@ browserTest(
 		expect(await p.textContent(".offer")).toContain("Lidl Plus app");
 		await p.fill("#offer-search", "maito");
 		expect(await p.textContent("#offer-list")).toContain("No offers match.");
+		await p.fill("#offer-search", "");
+		await p.selectOption("#offer-kind", "middle");
+		expect(await p.locator(".offer").count()).toBe(1);
+		expect(await p.textContent(".offer")).toContain("see lidl.fi");
+		expect(await p.locator("#offer-shop").isVisible()).toBe(false);
 	},
 	TIMEOUT,
 );

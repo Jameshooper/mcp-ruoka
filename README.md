@@ -64,7 +64,7 @@ The Kindle's routes are a contract with the plugin, which is only updated by han
 
 ### Offers tab
 
-Lists today's food offers from the default store (`RUOKA_DEFAULT_STORE_ID`) and Lidl, by category or biggest saving. Each shop is read once a day, the first time the tab is opened: the S-Kaupat API cannot list offers, so the app reads the store's food categories (about 35 requests, 20 seconds); Lidl publishes offer pages. Lidl prices that need the Lidl Plus app are marked, and next week's are shown with their start date. Xtra products are left out. Offers are not checked for allergens.
+Lists today's food offers from the default store (`RUOKA_DEFAULT_STORE_ID`) and Lidl, by category or biggest saving. Each shop is read once a day, the first time the tab is opened: the S-Kaupat API cannot list offers, so the app reads the store's food categories (about 35 requests, 20 seconds); Lidl's come from its offer pages and product search, which together cover the food in the Lidl magazine, including food sold there at its normal price. Its non-food offers are under **Middle aisle**. Lidl prices that need the Lidl Plus app are marked, and next week's are shown with their start date. Xtra products are left out. Offers are not checked for allergens.
 
 Not covered: **K-Citymarket** and other K-Ruoka stores, whose offer fields are not known yet (the app logs a few samples as "K-Ruoka offer fields" when products are searched there), and **Alko**, which keeps campaign dates on a few dozen alcohol-free products; `search_products` shows a running Alko campaign as an `offer`.
 
