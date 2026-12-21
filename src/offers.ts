@@ -1,4 +1,5 @@
 import { isAvoidedBrand } from "./brands.ts";
+import { fetchOffers as fetchKRuokaOffers } from "./browser/k-ruoka.ts";
 import { fetchOffers as fetchLidlOffers, isoDay } from "./browser/lidl.ts";
 import { type CategoryOffer, fetchStoreOffers } from "./browser/s-kaupat-offers.ts";
 import { logger } from "./logger.ts";
@@ -61,6 +62,7 @@ export function fromStoreOffer({ product, category }: CategoryOffer): ShopOffer 
 
 function sources(): Source[] {
 	const storeId = process.env.RUOKA_DEFAULT_STORE_ID;
+	const kRuokaId = process.env.RUOKA_K_RUOKA_STORE_ID;
 	return [
 		...(storeId
 			? [
@@ -75,6 +77,15 @@ function sources(): Source[] {
 				]
 			: []),
 		{ shop: "lidl", name: "Lidl", fetch: fetchLidlOffers },
+		...(kRuokaId
+			? [
+					{
+						shop: `k-ruoka:${kRuokaId}`,
+						name: process.env.RUOKA_K_RUOKA_STORE_NAME || "K-Ruoka",
+						fetch: () => fetchKRuokaOffers(kRuokaId),
+					},
+				]
+			: []),
 	];
 }
 

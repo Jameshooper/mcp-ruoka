@@ -32,6 +32,7 @@ const LineSchema = z.object({
 			validUntil: z.string().optional(),
 			lowest30DayPrice: z.number().optional(),
 			multiBuy: z.object({ quantity: z.number(), price: z.number() }).optional(),
+			needsCard: z.string().optional(),
 		})
 		.optional(),
 	offerSaving: z.number().optional(),

@@ -26,6 +26,7 @@ export function offerLine(offer: ShopOffer): string {
 		offer.savingPercent ? `-${offer.savingPercent}%` : "",
 		offer.details,
 		offer.needsApp ? `needs the ${offer.needsApp} app` : "",
+		offer.needsCard ? `needs the ${offer.needsCard} card` : "",
 		offer.validFrom ? `from ${offer.validFrom}` : "",
 		offer.validUntil ? `until ${offer.validUntil}` : "",
 	]
@@ -48,7 +49,7 @@ export function registerOffersTool(server: McpServer): void {
 		"list_offers",
 		{
 			description:
-				"List the food on offer now and in the coming days at the user's default store and at Lidl, and the saved recipes that use it, best first. Call this BEFORE choosing dishes for a meal plan or suggesting a recipe, and prefer dishes whose main ingredients are on offer, as long as the plan stays balanced and varied. Check the dates: the offer must be valid on the day of shopping. Then price as usual with plan_meals or find_recipe_ingredients, whose prices already include the default store's offers. Lidl cannot be priced there: name a worthwhile Lidl offer as a tip with its price, never in the store's totals. Offers are NOT checked for allergens: pricing with avoidAllergens does that for the store, and for Lidl tell the user to check the label. Tell the user which offers shaped the menu.",
+				"List the food on offer now and in the coming days at the user's default store, Lidl and, when set up, a K-store, and the saved recipes that use it, best first. Call this BEFORE choosing dishes for a meal plan or suggesting a recipe, and prefer dishes whose main ingredients are on offer, as long as the plan stays balanced and varied. Check the dates: the offer must be valid on the day of shopping. Then price as usual with plan_meals or find_recipe_ingredients, whose prices already include that store's offers (for a K-store, with the Plussa card). Lidl cannot be priced there: name a worthwhile Lidl offer as a tip with its price, never in the store's totals. Offers are NOT checked for allergens: pricing with avoidAllergens does that for the store, and for Lidl and K-stores tell the user to check the label. Tell the user which offers shaped the menu.",
 			annotations: { readOnlyHint: true, openWorldHint: true },
 			inputSchema: z.object({
 				onlyReduced: z

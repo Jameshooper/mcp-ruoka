@@ -16,6 +16,8 @@ TS_HOSTNAME="$(opt tailscale_hostname)"
 UI_ALLOWED_LOGINS="$(opt ui_allowed_logins | tr -d '[:space:]')"
 RUOKA_DEFAULT_STORE_ID="$(opt default_store_id | tr -d '[:space:]')"
 RUOKA_DEFAULT_STORE_NAME="$(opt default_store_name)"
+RUOKA_K_RUOKA_STORE_ID="$(opt k_ruoka_store_id | tr -d '[:space:]')"
+RUOKA_K_RUOKA_STORE_NAME="$(opt k_ruoka_store_name)"
 RUOKA_CLAUDE_NOTE="$(opt claude_prompt_note)"
 MCP_ALLOWED_IPS="$(opt mcp_allowed_ips | tr -d '[:space:]')"
 RUOKA_NOTIFY_SERVICE="$(opt notify_service | tr -d '[:space:]')"
@@ -76,6 +78,7 @@ export MCP_AUTH_TOKEN OAUTH_CLIENT_ID OAUTH_CLIENT_SECRET MCP_ALLOWED_IPS RUOKA_
 export BROWSER_DATA_DIR=/data/browser
 export RUOKA_DATA_DIR=/data
 export RUOKA_DEFAULT_STORE_ID RUOKA_DEFAULT_STORE_NAME RUOKA_CLAUDE_NOTE
+export RUOKA_K_RUOKA_STORE_ID RUOKA_K_RUOKA_STORE_NAME
 # Served only through Home Assistant ingress, which the server checks by the proxy's address
 export RUOKA_UI_PORT=3002
 # The Kindle cookbook and "Open on Kindle" requests, for the KOReader plugin on the home network.

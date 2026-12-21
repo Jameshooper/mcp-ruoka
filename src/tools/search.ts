@@ -29,7 +29,7 @@ export function registerSearchTool(server: McpServer): void {
 		"search_products",
 		{
 			description:
-				"Search for products. Supports K-Ruoka (k-ruoka.fi), S-Kaupat (s-kaupat.fi), and Alko (alko.fi). Requires chain from get_stores. storeId is required for K-Ruoka and S-Kaupat, optional for Alko (national catalog). S-Kaupat products on offer carry `offer` (normal price, end date, or a bundle deal such as 2 for 3 €; `price` is already the offer price). `soldByWeight` means the price is per kg and any amount can be bought.",
+				"Search for products. Supports K-Ruoka (k-ruoka.fi), S-Kaupat (s-kaupat.fi), and Alko (alko.fi). Requires chain from get_stores. storeId is required for K-Ruoka and S-Kaupat, optional for Alko (national catalog). S-Kaupat and K-Ruoka products on offer carry `offer` (normal price, end date, or a bundle deal such as 2 for 3 €; `price` is already the offer price). `soldByWeight` means the price is per kg and any amount can be bought.",
 			annotations: { readOnlyHint: true, openWorldHint: true },
 			inputSchema: z.object({
 				query: z

@@ -31,6 +31,8 @@ export interface ProductOffer {
 	lowest30DayPrice?: number;
 	// "2 for 3 €": this many packs together cost `price`
 	multiBuy?: { quantity: number; price: number };
+	// The loyalty card the offer needs
+	needsCard?: string;
 }
 
 // One line on the Offers tab, the same shape for every shop
@@ -49,6 +51,7 @@ export interface ShopOffer {
 	details?: string;
 	// The loyalty app the price needs
 	needsApp?: string;
+	needsCard?: string;
 	validFrom?: string;
 	validUntil?: string;
 	url: string | null;

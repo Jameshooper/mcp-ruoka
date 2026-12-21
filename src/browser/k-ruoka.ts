@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
 import { logger } from "../logger.ts";
-import type { Product, SearchResult, Store } from "../types.ts";
+import type { Product, ProductOffer, SearchResult, ShopOffer, Store } from "../types.ts";
+import { isoDay } from "./lidl.ts";
 import { getBuildNumber, getPage, resetSession } from "./session.ts";
 
 const API_TIMEOUT = 30_000;
@@ -10,6 +11,20 @@ const BlockedResponseSchema = z.object({
 	_status: z.number(),
 	_body: z.string(),
 });
+
+const UnitPriceSchema = z.object({ value: z.number(), unit: z.string() });
+
+// `discount` lowers the price of one, `batch` is the price of `amount` together. Both can need the
+// Plussa card, which the user has, so they count in full.
+const DiscountSchema = z.object({
+	price: z.number().positive(),
+	unitPrice: UnitPriceSchema.optional().catch(undefined),
+	discountType: z.string().optional().catch(undefined),
+	startDate: z.string().optional().catch(undefined),
+	endDate: z.string().optional().catch(undefined),
+	discountAvailability: z.object({ store: z.boolean() }).optional().catch(undefined),
+});
+type Discount = z.infer<typeof DiscountSchema>;
 
 const ApiProductSchema = z.object({
 	id: z.string(),
@@ -24,15 +39,14 @@ const ApiProductSchema = z.object({
 						normal: z
 							.object({
 								price: z.number(),
-								unitPrice: z
-									.object({
-										value: z.number(),
-										unit: z.string(),
-										contentSize: z.number(),
-									})
-									.optional(),
+								unitPrice: UnitPriceSchema.optional(),
 							})
 							.optional(),
+						// An offer in a new shape must not cost the product its normal price
+						discount: DiscountSchema.optional().catch(undefined),
+						batch: DiscountSchema.extend({ amount: z.number().int().min(2) })
+							.optional()
+							.catch(undefined),
 					})
 					.optional(),
 			})
@@ -76,14 +90,50 @@ function isBlocked(
 	return "_blocked" in data;
 }
 
+function running(discount: Discount | undefined, today: string): Discount | undefined {
+	if (!discount || discount.discountAvailability?.store === false) return undefined;
+	if (discount.startDate && isoDay(new Date(discount.startDate)) > today) return undefined;
+	if (discount.endDate && isoDay(new Date(discount.endDate)) < today) return undefined;
+	return discount;
+}
+
+const isPlussa = (discount: Discount) => discount.discountType === "PLUSSA";
+
 function parseProduct(item: z.infer<typeof ApiProductSchema>): Product {
 	const p = item.product;
-	const pricing = p.mobilescan?.pricing?.normal;
-	const unitPrice = pricing?.unitPrice;
+	const pricing = p.mobilescan?.pricing;
+	const normal = pricing?.normal;
+	const today = isoDay(new Date());
+
+	const reduced = running(pricing?.discount, today);
+	const cut = reduced && (!normal || reduced.price < normal.price) ? reduced : undefined;
+	const price = cut?.price ?? normal?.price ?? null;
+	const batch = running(pricing?.batch, today);
+	const quantity = batch && pricing?.batch ? pricing.batch.amount : 0;
+	const deal = batch && (price === null || batch.price < quantity * price) ? batch : undefined;
+
+	let unitPrice = cut?.unitPrice ?? normal?.unitPrice;
+	if (cut && !cut.unitPrice && normal?.unitPrice) {
+		unitPrice = {
+			...normal.unitPrice,
+			value: (normal.unitPrice.value * cut.price) / normal.price,
+		};
+	}
+
+	const source = deal ?? cut;
+	const offer: ProductOffer | undefined = source && {
+		label: `${isPlussa(source) ? "Plussa-etu" : "Tarjous"}${
+			deal ? ` ${quantity} kpl = ${deal.price.toFixed(2).replace(".", ",")} €` : ""
+		}`,
+		...(cut && normal && { regularPrice: normal.price }),
+		...(deal && { multiBuy: { quantity, price: deal.price } }),
+		...(source.endDate && { validUntil: isoDay(new Date(source.endDate)) }),
+		...(isPlussa(source) && { needsCard: "Plussa" }),
+	};
 
 	return {
 		name: p.localizedName.finnish,
-		price: pricing?.price ?? null,
+		price,
 		unitPrice: unitPrice
 			? `${unitPrice.value.toFixed(2).replace(".", ",")} €/${unitPrice.unit}`
 			: null,
@@ -91,38 +141,15 @@ function parseProduct(item: z.infer<typeof ApiProductSchema>): Product {
 		imageUrl: p.images?.[0] ?? null,
 		brand: p.brand?.name ?? null,
 		category: p.category?.localizedName?.finnish ?? null,
+		...(offer && { offer }),
 	};
-}
-
-const OFFER_KEY_RE = /discount|offer|batch|campaign|plussa|lowest/i;
-const MAX_OFFER_SAMPLES = 5;
-let offerSamples = 0;
-
-// K-Ruoka's offer fields are not read yet: the site refuses every address except a home
-// connection, so their format has never been seen. A few real examples in the log are enough to
-// add them without guessing at prices.
-function logOfferSample(raw: unknown): void {
-	const items = z.object({ result: z.array(z.unknown()) }).safeParse(raw);
-	for (const item of items.data?.result ?? []) {
-		if (offerSamples >= MAX_OFFER_SAMPLES) return;
-		const found: Record<string, unknown> = {};
-		JSON.stringify(item, (key, value) => {
-			if (OFFER_KEY_RE.test(key) && value) found[key] = value;
-			return value;
-		});
-		if (Object.keys(found).length === 0) continue;
-		offerSamples++;
-		logger.info(
-			{ sample: JSON.stringify(found).slice(0, 2000) },
-			"K-Ruoka offer fields (not used yet)",
-		);
-	}
 }
 
 async function fetchSearchApi(
 	query: string,
 	storeId: string,
 	limit: number,
+	onlyDiscounted = false,
 ): Promise<SearchEvalResult> {
 	const page = await getPage();
 	const buildNumber = getBuildNumber();
@@ -132,12 +159,14 @@ async function fetchSearchApi(
 			query,
 			storeId,
 			limit,
+			onlyDiscounted,
 			buildNumber,
 			timeout,
 		}: {
 			query: string;
 			storeId: string;
 			limit: number;
+			onlyDiscounted: boolean;
 			buildNumber: string;
 			timeout: number;
 		}) => {
@@ -146,7 +175,7 @@ async function fetchSearchApi(
 				language: "fi",
 				storeId,
 				limit: String(limit),
-				discountFilter: "false",
+				discountFilter: String(onlyDiscounted),
 				isTosTrOffer: "false",
 			});
 			const res = await fetch(`/kr-api/v2/product-search/${encodeURIComponent(query)}?${params}`, {
@@ -167,10 +196,9 @@ async function fetchSearchApi(
 				return { _blocked: true, _status: res.status, _body: body };
 			}
 		},
-		{ query, storeId, limit, buildNumber, timeout: API_TIMEOUT },
+		{ query, storeId, limit, onlyDiscounted, buildNumber, timeout: API_TIMEOUT },
 	);
 
-	logOfferSample(raw);
 	try {
 		return SearchEvalResultSchema.parse(raw);
 	} catch (err) {
@@ -207,15 +235,16 @@ export async function searchProducts(
 	query: string,
 	storeId: string,
 	limit: number,
+	onlyDiscounted = false,
 ): Promise<SearchResult> {
 	logger.info({ query, storeId, limit }, "K-Ruoka product search");
 
-	let data = await fetchSearchApi(query, storeId, limit);
+	let data = await fetchSearchApi(query, storeId, limit, onlyDiscounted);
 
 	if (isBlocked(data)) {
 		logger.warn({ status: data._status }, "Cloudflare block on product search, resetting session");
 		await resetSession();
-		data = await fetchSearchApi(query, storeId, limit);
+		data = await fetchSearchApi(query, storeId, limit, onlyDiscounted);
 		if (isBlocked(data)) {
 			throw new Error("Blocked by Cloudflare after session reset");
 		}
@@ -280,4 +309,92 @@ export async function getStores(city?: string): Promise<Store[]> {
 	logger.info({ city: city ?? "all", storeCount: stores.length }, "K-Ruoka stores fetched");
 
 	return stores;
+}
+
+// K-Ruoka has no known way to list a store's offers, so everyday foods are searched one by one and
+// what is on offer is kept, under the category it was searched for
+const OFFER_SEARCHES: Record<string, string[]> = {
+	Fish: ["lohi", "kala", "katkarapu"],
+	Meat: [
+		"broileri",
+		"kana",
+		"kalkkuna",
+		"jauheliha",
+		"nauta",
+		"possu",
+		"makkara",
+		"kinkku",
+		"pekoni",
+	],
+	"Dairy and eggs": ["juusto", "maito", "kerma", "jogurtti", "voi", "kananmuna"],
+	"Fruit and vegetables": [
+		"peruna",
+		"porkkana",
+		"sipuli",
+		"tomaatti",
+		"kurkku",
+		"paprika",
+		"salaatti",
+		"kaali",
+		"sieni",
+		"omena",
+		"banaani",
+		"marja",
+	],
+	Bread: ["leipä", "tortilla"],
+	"Dry goods": ["pasta", "riisi", "papu"],
+	"Sauces and spices": ["kastike", "öljy"],
+	Drinks: ["kahvi", "mehu"],
+	"Ready meals": ["pizza"],
+};
+const OFFER_SEARCH_LIMIT = 100;
+const OFFER_SEARCH_PAUSE_MS = 250;
+// Pet food and shampoo turn up in searches for meat, fish and fruit
+const NOT_FOOD = /kissan|koiran|lemmikki|shampoo|hoitoaine|saippua|hygienia|kosmetiikka/i;
+
+export function toShopOffer(product: Product, category: string): ShopOffer | null {
+	const { offer, price, unitPrice } = product;
+	if (!offer || NOT_FOOD.test(`${product.name} ${product.category ?? ""}`)) return null;
+	const { multiBuy } = offer;
+	const regular = offer.regularPrice ?? (multiBuy ? price : null);
+	const now = multiBuy ? multiBuy.price / multiBuy.quantity : price;
+	const saving = regular && now !== null ? Math.round((1 - now / regular) * 100) : 0;
+	const perKg = price !== null && unitPrice === `${price.toFixed(2).replace(".", ",")} €/kg`;
+	return {
+		id: product.id,
+		name: product.name,
+		category,
+		price,
+		perKg,
+		...(regular && { regularPrice: regular }),
+		...(saving > 0 && { savingPercent: saving }),
+		...(multiBuy && { multiBuy }),
+		...(unitPrice && !perKg && { details: unitPrice }),
+		...(offer.needsCard && { needsCard: offer.needsCard }),
+		...(offer.validUntil && { validUntil: offer.validUntil }),
+		url: null,
+	};
+}
+
+export async function fetchOffers(
+	storeId: string,
+	search: typeof searchProducts = searchProducts,
+	pauseMs = OFFER_SEARCH_PAUSE_MS,
+): Promise<ShopOffer[]> {
+	const offers = new Map<string, ShopOffer>();
+	let read = 0;
+	for (const [category, queries] of Object.entries(OFFER_SEARCHES)) {
+		for (const query of queries) {
+			const { products } = await search(query, storeId, OFFER_SEARCH_LIMIT, true);
+			read += products.length;
+			for (const product of products) {
+				const offer = toShopOffer(product, category);
+				if (offer && !offers.has(offer.id)) offers.set(offer.id, offer);
+			}
+			// One browser page serves everything, so leave room for the user's own searches
+			await Bun.sleep(pauseMs);
+		}
+	}
+	logger.info({ storeId, read, offers: offers.size }, "K-Ruoka offers read");
+	return [...offers.values()];
 }
