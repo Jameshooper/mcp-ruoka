@@ -214,7 +214,8 @@ h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.06; font-weight: 700; let
   background: transparent;
   color: var(--label);
   min-height: 32px;
-  padding: 6px 10px;
+  padding: 6px 4px;
+  white-space: nowrap;
   border-radius: 8px;
   font-size: 14px;
   font-weight: 500;
@@ -352,6 +353,17 @@ a.btn.primary { background: var(--accent); color: #fff; }
 .inbox-item .claude-row { margin-top: 10px; }
 .inbox-item .row { display: flex; gap: 14px; align-items: center; margin-top: 2px; }
 .inbox-item a.linkbtn { display: inline-block; }
+.photos { display: flex; gap: 8px; margin-top: 10px; }
+.photos img { width: 72px; height: 96px; object-fit: cover; border-radius: 10px; background: var(--fill); }
+.photo-add { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 14px; }
+.offer { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; color: inherit; text-decoration: none; }
+.offer + .offer { border-top: 0.5px solid var(--sep); }
+.offer .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.offer .meta { font-size: 14px; }
+.offer .price { text-align: right; }
+.offer .was { display: block; font-size: 14px; font-weight: 400; color: var(--label2); }
+.offer-group { background: var(--surface); box-shadow: var(--shadow); border-radius: 22px; margin-bottom: 14px; overflow: hidden; }
+.offer-head { font-size: 18px; font-weight: 650; margin: 18px 4px 8px; }
 .claude-row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 14px 0 4px; }
 
 /* Navigation bar with back button */
@@ -566,6 +578,11 @@ label.line .meta { font-size: 14px; }
         <option value="recent">Recently updated</option>
       </select>
     </div>
+    <div class="photo-add">
+      <button type="button" class="btn" id="photo-open">📷 Add from photo</button>
+      <input type="file" id="photo-input" accept="image/*" multiple class="hidden" aria-label="Photos of a recipe">
+      <span class="meta" id="photo-status" role="status"></span>
+    </div>
     <div id="grid" class="grid"></div>
     <div id="empty" class="empty hidden"></div>
   </div>
@@ -576,6 +593,22 @@ label.line .meta { font-size: 14px; }
     <div id="plan-empty" class="empty hidden"></div>
   </div>
   <div id="plan-detail-view" class="hidden"></div>
+  <div id="offers-view" class="hidden">
+    <div class="search">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+      <input type="search" id="offer-search" placeholder="Search offers in Finnish" aria-label="Search offers">
+    </div>
+    <div class="filters">
+      <select id="offer-shop" aria-label="Shop"><option value="">All shops</option></select>
+      <select id="offer-category" aria-label="Category"><option value="">All food</option></select>
+      <select id="offer-sort" aria-label="Sort">
+        <option value="category">Category</option>
+        <option value="saving">Saving</option>
+      </select>
+    </div>
+    <div id="offer-status" class="meta" role="status"></div>
+    <div id="offer-list"></div>
+  </div>
   <div id="backup-view" class="hidden"></div>
   <div id="sousvide-view" class="hidden"></div>
 </main>
@@ -588,6 +621,10 @@ label.line .meta { font-size: 14px; }
   <button type="button" id="tab-plans">
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
     Meal plans
+  </button>
+  <button type="button" id="tab-offers">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 3.5H20V11l-8.5 8.5a2 2 0 0 1-2.8 0L3.9 14.7a2 2 0 0 1 0-2.8z"/><path d="M16 7.5h.01"/></svg>
+    Offers
   </button>
   <button type="button" id="tab-sousvide">
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v5.5A3.5 3.5 0 0 1 16.5 20h-9A3.5 3.5 0 0 1 4 16.5z"/><path d="M2.5 11h19"/><path d="M9 3.5c0 1.2 1 1.6 1 2.8M13.5 3.5c0 1.2 1 1.6 1 2.8"/></svg>
@@ -1255,17 +1292,18 @@ function backButton(label, onclick) {
 }
 
 function show(viewId) {
-  for (const id of ["list-view", "detail-view", "plans-view", "plan-detail-view", "backup-view", "sousvide-view"]) {
+  for (const id of ["list-view", "detail-view", "plans-view", "plan-detail-view", "backup-view", "sousvide-view", "offers-view"]) {
     $(id).classList.toggle("hidden", id !== viewId);
   }
   const shown = $(viewId);
   shown.classList.remove("entering");
   void shown.offsetWidth;
   shown.classList.add("entering");
-  $("title").textContent = tab === "plans" ? "Meal plans" : tab === "sousvide" ? "Sous vide" : "Recipes";
+  $("title").textContent = { plans: "Meal plans", sousvide: "Sous vide", offers: "Offers" }[tab] || "Recipes";
   $("tab-recipes").classList.toggle("active", tab === "recipes");
   $("tab-plans").classList.toggle("active", tab === "plans");
   $("tab-sousvide").classList.toggle("active", tab === "sousvide");
+  $("tab-offers").classList.toggle("active", tab === "offers");
   // The large title belongs to the list screens; detail screens use their own heading
   document.querySelector(".largetitle").classList.toggle("hidden", viewId.endsWith("detail-view") || viewId === "backup-view");
 }
@@ -1308,6 +1346,11 @@ function renderTags() {
 }
 
 function draftPrompt(draft) {
+  if (draft.photos) {
+    return withNote(
+      `Add a recipe from my Ruoka inbox: photo draft "${draft.id}" (${draft.photos} ${draft.photos === 1 ? "photo" : "photos"} of one recipe).\n\nLook at every photo with get_recipe_draft_photo and follow its rules: translate the recipe to English and convert all amounts and temperatures to metric for Finland. Save it with save_recipe, passing fromDraft "${draft.id}" so it leaves the inbox: the dish name, servings, every ingredient with the total quantity in g, ml or pcs and Finnish base-form search terms, the method as numbered steps, prep and cook minutes, protein, vegetables and nutrition per portion. Then show me what you saved, with the original amount beside each converted one, and tell me anything you could not read or had to estimate. If there is no recipe in the photos, tell me instead of saving anything.`,
+    );
+  }
   const from = [draft.author ? `by @${draft.author}` : "", draft.source].filter(Boolean).join(", ");
   return withNote(
     `Add a recipe from my Ruoka inbox: the Instagram post "${draft.title}" (${from}).\n\nUse list_recipe_drafts and read the caption of draft "${draft.id}". Turn it into a Ruoka recipe and save it with save_recipe, passing fromDraft "${draft.id}" so it leaves the inbox: the dish name, servings (estimate if the caption does not say, and tell me), every ingredient with the total quantity in g, ml or pcs and Finnish base-form search terms, the method as numbered steps, prep and cook minutes, protein, vegetables, nutrition per portion, and the post link in notes. Then show me what you saved. If the caption has no actual recipe in it, tell me instead of saving anything.`,
@@ -1315,7 +1358,7 @@ function draftPrompt(draft) {
 }
 
 async function removeDraft(draft) {
-  if (!confirm(`Remove "${draft.title}" from the inbox? The Instagram post itself is not affected.`)) return;
+  if (!confirm(draft.photos ? "Remove these photos from the inbox?" : `Remove "${draft.title}" from the inbox? The Instagram post itself is not affected.`)) return;
   try {
     await api(`api/drafts/${encodeURIComponent(draft.id)}`, { method: "DELETE" });
   } catch (error) {
@@ -1326,7 +1369,7 @@ async function removeDraft(draft) {
   renderInbox();
 }
 
-// Shared Instagram posts carry no recipe data, so they wait here until Claude makes recipes of them
+// Instagram posts and photos carry no recipe data, so they wait here until Claude makes recipes of them
 function renderInbox() {
   const box = $("inbox");
   box.className = drafts.length ? "starter" : "hidden";
@@ -1336,16 +1379,20 @@ function renderInbox() {
   }
   box.replaceChildren(
     el("h2", {}, "Inbox"),
-    el("div", { class: "meta" }, `${drafts.length} shared ${drafts.length === 1 ? "post" : "posts"} waiting. Claude turns each one into a recipe.`),
+    el("div", { class: "meta" }, `${drafts.length} ${drafts.length === 1 ? "recipe" : "recipes"} waiting. Claude turns each one into a recipe you can cook and shop from.`),
     ...drafts.map((draft) => {
       const preview = draft.caption.split("\n").filter(Boolean).slice(1).join("\n");
       return el("div", { class: "inbox-item" },
         el("h3", {}, draft.title),
-        el("div", { class: "meta" }, [draft.author ? `@${draft.author}` : "", "Instagram", new Date(draft.createdAt).toLocaleDateString()].filter(Boolean).join(" · ")),
+        el("div", { class: "meta" }, [draft.author ? `@${draft.author}` : "", draft.photos ? "Photo" : "Instagram", new Date(draft.createdAt).toLocaleDateString()].filter(Boolean).join(" · ")),
+        draft.photos ? el("div", { class: "photos" }, Array.from({ length: draft.photos }, (_, n) => {
+          const src = `api/drafts/${encodeURIComponent(draft.id)}/photos/${n + 1}`;
+          return el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: `Photo ${n + 1} of the recipe`, loading: "lazy" }));
+        })) : null,
         preview ? el("details", {}, el("summary", {}, "Caption"), el("p", { class: "caption" }, preview)) : null,
         claudeActions([{ label: "✨ Add to app", text: () => draftPrompt(draft), primary: true }]),
         el("div", { class: "row" },
-          el("a", { class: "linkbtn", href: draft.source, target: "_blank", rel: "noopener" }, "Open post"),
+          draft.photos ? null : el("a", { class: "linkbtn", href: draft.source, target: "_blank", rel: "noopener" }, "Open post"),
           el("button", { type: "button", class: "linkbtn", onclick: () => removeDraft(draft) }, "Remove"),
         ),
       );
@@ -1356,6 +1403,147 @@ function renderInbox() {
 async function loadDrafts() {
   drafts = (await api("api/drafts").catch(() => ({ drafts: [] }))).drafts;
   renderInbox();
+}
+
+const MAX_PHOTOS = 4;
+const MAX_PHOTO_BYTES = 1000 * 1000;
+
+// Phone photos are several MB, sometimes in Apple's own format, and carry where they were taken.
+// Redrawing them makes a small JPEG that keeps the text readable and drops the rest.
+async function shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode().catch(() => { throw new Error(`${file.name || "That file"} could not be read as a picture`); });
+    const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.82, 0.65, 0.45, 0.3]) {
+      const data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
+      if (data.length * 0.75 <= MAX_PHOTO_BYTES) return data;
+    }
+    throw new Error("The photo is too detailed to send; take it a little further away");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function addPhotos() {
+  const input = $("photo-input");
+  const status = $("photo-status");
+  const files = [...input.files];
+  // Cleared so choosing the same picture again still counts as a change
+  input.value = "";
+  if (files.length === 0) return;
+  if (files.length > MAX_PHOTOS) {
+    status.textContent = `Choose up to ${MAX_PHOTOS} photos of one recipe.`;
+    return;
+  }
+  $("photo-open").disabled = true;
+  status.textContent = "Saving…";
+  try {
+    const photos = [];
+    for (const file of files) photos.push(await shrinkPhoto(file));
+    await api("api/drafts/photo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photos }) });
+    status.textContent = "Saved to the inbox. Tap Add to app to have Claude read it.";
+    await loadDrafts();
+    $("inbox").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) {
+    status.textContent = `Could not add it: ${error.message}`;
+  } finally {
+    $("photo-open").disabled = false;
+  }
+}
+
+let offerShops = [];
+let offerTimer = null;
+
+const shortDate = (iso) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`;
+
+function offerRow(offer) {
+  const per = offer.perKg ? "/kg" : "";
+  const bundle = offer.multiBuy;
+  const single = offer.price ?? offer.regularPrice;
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const dates = [
+    offer.validFrom && offer.validFrom > today ? `from ${shortDate(offer.validFrom)}` : "",
+    offer.validUntil ? `until ${shortDate(offer.validUntil)}` : "",
+  ].filter(Boolean).join(" ");
+  const chips = [
+    offer.savingPercent ? chip(`−${offer.savingPercent} %`, "green") : null,
+    offer.needsApp ? chip(`${offer.needsApp} app`, "blue") : null,
+  ].filter(Boolean);
+  const was = bundle ? (single ? `${euro(single)}${per} each` : "") : offer.regularPrice ? `was ${euro(offer.regularPrice)}${per}` : "";
+  return el(offer.url ? "a" : "div", { class: "offer", ...(offer.url && { href: offer.url, target: "_blank", rel: "noopener" }) },
+    el("span", { class: "text" },
+      offer.name,
+      el("div", { class: "meta" }, [offer.shopName, offer.details, dates].filter(Boolean).join(" · ")),
+      chips.length ? el("div", { class: "chips" }, chips) : null,
+    ),
+    el("span", { class: "price" },
+      bundle ? `${bundle.quantity} for ${euro(bundle.price)}` : `${euro(offer.price)}${per}`,
+      was ? el("span", { class: "was" }, was) : null,
+    ),
+  );
+}
+
+function fillSelect(id, first, options) {
+  const select = $(id);
+  const current = select.value;
+  select.replaceChildren(el("option", { value: "" }, first), ...options.map(([value, label]) => el("option", { value }, label)));
+  select.value = options.some(([value]) => value === current) ? current : "";
+}
+
+function renderOffers() {
+  const all = offerShops.flatMap((shop) => shop.offers.map((offer) => ({ ...offer, shop: shop.shop, shopName: shop.name })));
+  fillSelect("offer-shop", "All shops", offerShops.map((s) => [s.shop, s.name]));
+  fillSelect("offer-category", "All food", [...new Set(all.map((o) => o.category))].sort().map((c) => [c, c]));
+
+  const query = $("offer-search").value.trim().toLowerCase();
+  const shop = $("offer-shop").value;
+  const category = $("offer-category").value;
+  const shown = all
+    .filter((o) => (!shop || o.shop === shop) && (!category || o.category === category) && o.name.toLowerCase().includes(query))
+    .sort((a, b) => (b.savingPercent || 0) - (a.savingPercent || 0) || a.name.localeCompare(b.name));
+  const loading = offerShops.filter((s) => s.status === "loading").map((s) => s.name);
+  if (tab === "offers") $("subtitle").textContent = all.length === 0 && loading.length ? "" : `${shown.length} ${shown.length === 1 ? "offer" : "offers"}`;
+  const failed = offerShops.filter((s) => s.status === "error");
+  $("offer-status").replaceChildren(
+    ...(loading.length ? [el("div", {}, `Reading today's offers from ${loading.join(" and ")}… This takes up to half a minute, once a day.`)] : []),
+    ...failed.map((s) => el("div", {}, `${s.name} could not be read (${s.error}).${s.offers.length ? " Showing the last list." : ""} It is tried again when you open this tab in a few minutes.`)),
+  );
+
+  const group = (rows) => el("div", { class: "offer-group" }, rows.map(offerRow));
+  const nothing = loading.length || (failed.length && all.length === 0) ? [] : [el("div", { class: "empty" }, "No offers match.")];
+  if (shown.length === 0) $("offer-list").replaceChildren(...nothing);
+  else if ($("offer-sort").value === "saving") $("offer-list").replaceChildren(group(shown));
+  else {
+    $("offer-list").replaceChildren(...[...new Set(shown.map((o) => o.category))].sort().flatMap((name) => [
+      el("h2", { class: "offer-head" }, name),
+      group(shown.filter((o) => o.category === name)),
+    ]));
+  }
+}
+
+// The server reads the shops in the background, so ask again until it is done
+async function loadOffers() {
+  clearTimeout(offerTimer);
+  try {
+    offerShops = (await api("api/offers")).shops;
+  } catch (error) {
+    $("offer-status").textContent = `Could not load offers: ${error.message}`;
+    return;
+  }
+  if (tab !== "offers") return;
+  renderOffers();
+  if (offerShops.some((s) => s.status === "loading")) offerTimer = setTimeout(loadOffers, 2000);
 }
 
 async function load() {
@@ -2037,6 +2225,15 @@ $("backup-open").addEventListener("click", openBackup);
 
 $("tab-recipes").addEventListener("click", closeDetail);
 $("tab-sousvide").addEventListener("click", openSousVide);
+$("tab-offers").addEventListener("click", () => {
+  tab = "offers";
+  show("offers-view");
+  $("subtitle").textContent = "";
+  loadOffers();
+});
+for (const id of ["offer-search", "offer-shop", "offer-category", "offer-sort"]) $(id).addEventListener("input", renderOffers);
+$("photo-open").addEventListener("click", () => $("photo-input").click());
+$("photo-input").addEventListener("change", addPhotos);
 $("tab-plans").addEventListener("click", async () => {
   tab = "plans";
   show("plans-view");

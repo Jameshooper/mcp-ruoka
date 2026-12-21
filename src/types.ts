@@ -33,6 +33,25 @@ export interface ProductOffer {
 	multiBuy?: { quantity: number; price: number };
 }
 
+// One line on the Offers tab, the same shape for every shop
+export interface ShopOffer {
+	id: string;
+	name: string;
+	category: string;
+	// What one costs (or 1 kg); null when only a bundle has a price
+	price: number | null;
+	perKg: boolean;
+	regularPrice?: number;
+	savingPercent?: number;
+	multiBuy?: { quantity: number; price: number };
+	details?: string;
+	// The loyalty app the price needs
+	needsApp?: string;
+	validFrom?: string;
+	validUntil?: string;
+	url: string | null;
+}
+
 export interface Product {
 	name: string;
 	price: number | null;

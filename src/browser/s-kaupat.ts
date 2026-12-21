@@ -57,7 +57,7 @@ const SKaupatProductSchema = z.object({
 	hierarchyPath: z.array(HierarchyItemSchema),
 });
 
-const ProductListItemSchema = z.object({
+export const ProductListItemSchema = z.object({
 	product: SKaupatProductSchema,
 });
 
@@ -103,7 +103,7 @@ function readOffer(p: z.infer<typeof SKaupatProductSchema>): ProductOffer | null
 	};
 }
 
-function mapProduct(item: z.infer<typeof ProductListItemSchema>): Product {
+export function mapProduct(item: z.infer<typeof ProductListItemSchema>): Product {
 	const p = item.product;
 	const { comparisonPrice, comparisonUnit } = p.pricing;
 	const offer = readOffer(p);
@@ -131,7 +131,7 @@ function mapProduct(item: z.infer<typeof ProductListItemSchema>): Product {
 	};
 }
 
-const PRODUCT_FIELDS =
+export const PRODUCT_FIELDS =
 	"ean name slug price priceUnit brandName measurement { pceApproxWeight } " +
 	"pricing { currentPrice regularPrice campaignPrice campaignPriceValidUntil lowest30DayPrice comparisonPrice comparisonUnit } " +
 	"store(storeId: $storeId) { labels { labelText labelType } } " +

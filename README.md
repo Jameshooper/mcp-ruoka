@@ -58,6 +58,16 @@ To install the plugin on a jailbroken Kindle (or any KOReader device), copy `kin
 
 The Kindle's routes are a contract with the plugin, which is only updated by hand: new server releases keep them working for old plugins (`src/kindle/kindle.test.ts` pins them).
 
+### Recipes from photos
+
+**📷 Add from photo** on the Recipes tab takes up to four pictures of one recipe (a cookbook page, a card, a packet) with the phone's camera or from its library. The page redraws each one as a small JPEG before sending it, which also removes the place it was taken, and the app keeps them in the inbox (`draft-photos` in the data directory, not part of backups). The app cannot read pictures itself: **✨ Add to app** opens Claude, which looks at them with the `get_recipe_draft_photo` tool, translates the recipe, converts cups, ounces, sticks and °F to grams, millilitres and °C, adds Finnish search terms and saves it. The photos are deleted once the recipe is saved.
+
+### Offers tab
+
+Lists today's food offers from the default store (`RUOKA_DEFAULT_STORE_ID`) and Lidl, by category or biggest saving. Each shop is read once a day, the first time the tab is opened: the S-Kaupat API cannot list offers, so the app reads the store's food categories (about 35 requests, 20 seconds); Lidl publishes offer pages. Lidl prices that need the Lidl Plus app are marked, and next week's are shown with their start date. Xtra products are left out. Offers are not checked for allergens.
+
+Not covered: **K-Citymarket** and other K-Ruoka stores, whose offer fields are not known yet (the app logs a few samples as "K-Ruoka offer fields" when products are searched there), and **Alko**, which keeps campaign dates on a few dozen alcohol-free products; `search_products` shows a running Alko campaign as an `offer`.
+
 ### Backup and restore
 
 The app also saves a zip of everything once a day to `backups/ruoka-daily-YYYY-MM-DD.zip` in the data folder (the last 7 are kept, nothing is written while there are no recipes or plans). They are listed under **Saved backups** on the same screen, each with a download button. These copies live on the same disk as the data, so download one now and then to keep it elsewhere.

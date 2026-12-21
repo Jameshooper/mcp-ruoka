@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "playwright";
+import * as z from "zod/v4";
 import type { RecipeInput } from "./recipe-book.ts";
 import type { Ingredient } from "./schemas.ts";
 import { launchTestBrowser } from "./test-browser.ts";
@@ -573,6 +574,101 @@ browserTest(
 		await p.waitForSelector("#inbox.hidden", { state: "attached" });
 		const { listDrafts } = await import("./draft-book.ts");
 		expect(await listDrafts()).toEqual([]);
+	},
+	TIMEOUT,
+);
+
+browserTest(
+	"a photo from the phone is shrunk, kept in the inbox and handed to Claude",
+	async () => {
+		const p = current();
+		// Larger than the app sends, like a real camera picture
+		const big = z.string().parse(
+			await p.evaluate(`(() => {
+				const canvas = document.createElement("canvas");
+				canvas.width = 3000;
+				canvas.height = 4000;
+				canvas.getContext("2d").fillRect(100, 100, 900, 900);
+				return canvas.toDataURL("image/png").split(",")[1];
+			})()`),
+		);
+		await p.setInputFiles("#photo-input", {
+			name: "page.png",
+			mimeType: "image/png",
+			buffer: Buffer.from(big, "base64"),
+		});
+		await p.waitForSelector("#inbox .photos img");
+		const size = await p.evaluate(`(async () => {
+			const image = document.querySelector("#inbox .photos img");
+			await image.decode();
+			return [image.naturalWidth, image.naturalHeight];
+		})()`);
+		expect(size).toEqual([1350, 1800]);
+		const message = await decodedHref("#inbox a.btn.primary");
+		expect(message).toContain("get_recipe_draft_photo");
+		expect(message).toContain("metric for Finland");
+		expect(await p.isVisible("#inbox a:has-text('Open post')")).toBe(false);
+	},
+	TIMEOUT,
+);
+
+browserTest(
+	"the Offers tab waits for slow shops, then filters and sorts",
+	async () => {
+		const p = current();
+		const salmon = {
+			id: "1",
+			name: "Lohifilee",
+			category: "Fish",
+			price: 8.89,
+			perKg: true,
+			regularPrice: 9.89,
+			savingPercent: 10,
+			needsApp: "Lidl Plus",
+			validUntil: "2099-12-24",
+			url: "https://www.lidl.fi/p/1",
+		};
+		const chocolate = {
+			id: "2",
+			name: "Suklaalevy",
+			category: "Sweets and snacks",
+			price: null,
+			perKg: false,
+			regularPrice: 3.85,
+			savingPercent: 35,
+			multiBuy: { quantity: 4, price: 10 },
+			url: null,
+		};
+		let asked = 0;
+		await p.route("**/api/offers", (route) => {
+			const ready = asked++ > 0;
+			return route.fulfill({
+				json: {
+					shops: [
+						{ shop: "lidl", name: "Lidl", status: "ready", offers: [salmon] },
+						{
+							shop: "s",
+							name: "Prisma",
+							status: ready ? "ready" : "loading",
+							offers: ready ? [chocolate] : [],
+						},
+					],
+				},
+			});
+		});
+		await p.click("#tab-offers");
+		await p.waitForSelector("#offer-status:has-text('Prisma')");
+		expect(await p.textContent("#offer-list")).toContain("8.89 €/kg");
+		await p.waitForSelector(".offer:has-text('Suklaalevy')");
+		expect(await p.textContent(".offer:has-text('Suklaalevy')")).toContain("4 for 10.00 €");
+		expect(await p.textContent("#offer-status")).toBe("");
+		await p.selectOption("#offer-sort", "saving");
+		expect(await p.textContent(".offer >> nth=0")).toContain("Suklaalevy");
+		await p.selectOption("#offer-shop", "lidl");
+		expect(await p.locator(".offer").count()).toBe(1);
+		expect(await p.textContent(".offer")).toContain("Lidl Plus app");
+		await p.fill("#offer-search", "maito");
+		expect(await p.textContent("#offer-list")).toContain("No offers match.");
 	},
 	TIMEOUT,
 );

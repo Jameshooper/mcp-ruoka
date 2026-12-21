@@ -70,6 +70,7 @@ test("every tool says whether it changes data, deletes are marked destructive, a
 			"find_recipe_ingredients",
 			"get_meal_plan",
 			"get_recipe",
+			"get_recipe_draft_photo",
 			"get_stores",
 			"list_meal_plans",
 			"list_recipe_drafts",

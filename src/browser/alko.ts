@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import { logger } from "../logger.ts";
-import type { Product, SearchResult, Store } from "../types.ts";
+import type { Product, ProductOffer, SearchResult, Store } from "../types.ts";
 
 const BASE_URL = "https://www.alko.fi";
 const API_TIMEOUT = 15_000;
@@ -142,6 +142,9 @@ const AlkoProductSchema = z.object({
 	countryName: z.string().nullable().optional(),
 	productGroupName: z.array(z.string()).optional(),
 	storeId: z.array(z.string()).optional(),
+	campaign_start_date: z.string().nullish(),
+	campaign_end_date: z.string().nullish(),
+	lowest_30d_price: z.coerce.number().nullish().catch(null),
 });
 
 const ProductSearchResponseSchema = z.object({
@@ -153,12 +156,27 @@ function buildImageUrl(sku: string): string {
 	return `https://images.alko.fi/images/cs_srgb,f_auto,t_products/cdn/${sku}/${sku}.jpg`;
 }
 
+// Alko keeps a campaign's dates on the product long after it ended, so they decide, not their
+// presence. It never says what the price was before.
+function readOffer(item: z.infer<typeof AlkoProductSchema>): ProductOffer | null {
+	const { campaign_start_date: start, campaign_end_date: end, lowest_30d_price: lowest } = item;
+	const today = new Date().toISOString().slice(0, 10);
+	if (!start || !end || start.slice(0, 10) > today || end.slice(0, 10) < today) return null;
+	return {
+		label: "Kampanja",
+		validUntil: end.slice(0, 10),
+		...(lowest != null && { lowest30DayPrice: lowest }),
+	};
+}
+
 function mapProduct(item: z.infer<typeof AlkoProductSchema>): Product {
 	// Alko API returns volume in liters (e.g., 0.75 for 750ml)
 	const pricePerLiter =
 		item.price != null && item.volume
 			? `${(item.price / item.volume).toFixed(2).replace(".", ",")} \u20AC/l`
 			: null;
+
+	const offer = readOffer(item);
 
 	return {
 		name: item.name,
@@ -169,6 +187,7 @@ function mapProduct(item: z.infer<typeof AlkoProductSchema>): Product {
 		brand: null,
 		category: item.productGroupName?.[0] ?? null,
 		abv: item.abv ?? null,
+		...(offer && { offer }),
 	};
 }
 

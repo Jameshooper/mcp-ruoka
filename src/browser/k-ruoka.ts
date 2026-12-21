@@ -94,6 +94,31 @@ function parseProduct(item: z.infer<typeof ApiProductSchema>): Product {
 	};
 }
 
+const OFFER_KEY_RE = /discount|offer|batch|campaign|plussa|lowest/i;
+const MAX_OFFER_SAMPLES = 5;
+let offerSamples = 0;
+
+// K-Ruoka's offer fields are not read yet: the site refuses every address except a home
+// connection, so their format has never been seen. A few real examples in the log are enough to
+// add them without guessing at prices.
+function logOfferSample(raw: unknown): void {
+	const items = z.object({ result: z.array(z.unknown()) }).safeParse(raw);
+	for (const item of items.data?.result ?? []) {
+		if (offerSamples >= MAX_OFFER_SAMPLES) return;
+		const found: Record<string, unknown> = {};
+		JSON.stringify(item, (key, value) => {
+			if (OFFER_KEY_RE.test(key) && value) found[key] = value;
+			return value;
+		});
+		if (Object.keys(found).length === 0) continue;
+		offerSamples++;
+		logger.info(
+			{ sample: JSON.stringify(found).slice(0, 2000) },
+			"K-Ruoka offer fields (not used yet)",
+		);
+	}
+}
+
 async function fetchSearchApi(
 	query: string,
 	storeId: string,
@@ -145,6 +170,7 @@ async function fetchSearchApi(
 		{ query, storeId, limit, buildNumber, timeout: API_TIMEOUT },
 	);
 
+	logOfferSample(raw);
 	try {
 		return SearchEvalResultSchema.parse(raw);
 	} catch (err) {
