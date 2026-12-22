@@ -901,3 +901,41 @@ browserTest(
 	},
 	TIMEOUT,
 );
+
+browserTest(
+	"on a phone nothing is too small to tap, runs off the side or makes the page zoom",
+	async () => {
+		const p = current();
+		await p.setViewportSize({ width: 320, height: 568 });
+		const problems = () =>
+			p.evaluate(`(() => {
+				const found = [];
+				const wide = document.documentElement.scrollWidth - innerWidth;
+				if (wide > 0) found.push("page is " + wide + "px too wide");
+				for (const node of document.querySelectorAll("button, a, select, input, summary, textarea")) {
+					const { width, height } = node.getBoundingClientRect();
+					// A box inside a label is tapped through the whole label
+					if (width === 0 || node.closest("label")) continue;
+					const name = node.getAttribute("aria-label") || node.textContent.trim();
+					if (height < 43.5) found.push(name + ": " + height + "px high");
+				}
+				for (const field of document.querySelectorAll("select, input, textarea")) {
+					// iPhones zoom in on a field whose text is smaller than this
+					if (parseFloat(getComputedStyle(field).fontSize) < 16) found.push((field.id || field.ariaLabel) + ": small text");
+				}
+				return found;
+			})()`);
+		expect(await problems()).toEqual([]);
+		await p.click("#grid .card:has-text('Kanacurry')");
+		await p.click("#detail-view summary:has-text('More')");
+		expect(await problems()).toEqual([]);
+		await p.click("#tab-plans");
+		expect(await problems()).toEqual([]);
+		await p.click("#plan-starter button:has-text('Plan a week')");
+		expect(await problems()).toEqual([]);
+		await p.click("#tab-sousvide");
+		await p.waitForSelector("#sousvide-view .field");
+		expect(await problems()).toEqual([]);
+	},
+	TIMEOUT,
+);
