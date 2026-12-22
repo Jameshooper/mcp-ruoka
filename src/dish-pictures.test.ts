@@ -33,7 +33,9 @@ async function runPython(args: string[], stdin?: Uint8Array): Promise<Uint8Array
 }
 const hasOpenCv = Bun.spawnSync([python, "-c", "import cv2"], { stderr: "ignore" }).success;
 // Without OpenCV these cannot run on a developer's machine, but they must never be missed in CI
-const withCleaner = test.if(hasOpenCv || Boolean(process.env.CI));
+// Each starts the cleaner several times, which on a busy machine takes longer than the usual 5 seconds
+const withCleaner = (name: string, run: () => Promise<void>) =>
+	test.if(hasOpenCv || Boolean(process.env.CI))(name, run, 30_000);
 
 const LookSchema = z.object({
 	width: z.number(),
@@ -47,8 +49,12 @@ async function look(jpeg: Uint8Array, points: Array<[number, number]> = []) {
 }
 
 let sample = new Uint8Array();
+// The same page filling the photo, so its picture is the only thing with four corners
+let closeUp = new Uint8Array();
 beforeAll(async () => {
-	if (hasOpenCv) sample = new Uint8Array(await runPython([join(photosDir, "sample.py")]));
+	if (!hasOpenCv) return;
+	sample = new Uint8Array(await runPython([join(photosDir, "sample.py")]));
+	closeUp = new Uint8Array(await runPython([join(photosDir, "sample.py"), "close"]));
 });
 
 let dir = "";
@@ -105,6 +111,85 @@ withCleaner("a photographed page is straightened and whitened, and can be put ba
 	).toBe(404);
 	await send(`/api/drafts/${draft?.id}`, "DELETE");
 	expect(await readdir(join(dir, "draft-photos"))).toEqual([]);
+});
+
+withCleaner(
+	"a page that fills the photo keeps its recipe, and its dish keeps its colours",
+	async () => {
+		await send("/api/drafts/photo", "POST", { photos: [base64(closeUp)] });
+		const [draft] = await listDrafts();
+		const page = await look(await bytesOf(`/api/drafts/${draft?.id}/photos/1`), [
+			[0.5, 0.32],
+			[0.13, 0.2],
+			[0.97, 0.9],
+		]);
+		// All of the page, not only the picture on it
+		expect([page.width, page.height]).toEqual([1000, 1400]);
+		const [soup, plate, paper] = page.points;
+		expect(soup?.[0]).toBeGreaterThan((soup?.[1] ?? 0) + 60);
+		expect(soup?.[1]).toBeLessThan(110);
+		expect(plate?.[2]).toBeLessThan(160);
+		expect(Math.min(...(paper ?? [0]))).toBeGreaterThan(245);
+	},
+);
+
+withCleaner("the dish on the page becomes the recipe's picture by itself", async () => {
+	await send("/api/drafts/photo", "POST", { photos: [base64(closeUp)] });
+	const [draft] = await listDrafts();
+	expect(draft?.picture).toBe(true);
+	const url = `/api/drafts/${draft?.id}/picture`;
+	const dish = await look(await bytesOf(url), [
+		[0.5, 0.5],
+		[0.03, 0.05],
+	]);
+	// sample.py draws it 800 wide and 500 high
+	expect(dish.width / dish.height).toBeCloseTo(1.6, 1);
+	expect(dish.points[0]?.[0]).toBeGreaterThan((dish.points[0]?.[1] ?? 0) + 60);
+	expect(dish.white).toBeLessThan(0.01);
+
+	await send(`/api/drafts/${draft?.id}/photos/1`, "PUT", { clean: true, turn: 1 });
+	const turned = await look(await bytesOf(url));
+	expect(turned.height).toBeGreaterThan(turned.width);
+
+	const server = new McpServer({ name: "t", version: "1" });
+	registerRecipeBookTools(server);
+	const client = new Client({ name: "t", version: "1" });
+	const [a, b] = InMemoryTransport.createLinkedPair();
+	await Promise.all([server.connect(a), client.connect(b)]);
+	const picture = await bytesOf(url);
+	await client.callTool({
+		name: "save_recipe",
+		arguments: { ...recipe("Tomato soup"), fromDraft: draft?.id },
+	});
+	const saved = await findRecipe("tomato-soup");
+	expect(await bytesOf(`/api/pictures/${saved?.picture}`)).toEqual(picture);
+	expect(await readdir(join(dir, "draft-photos"))).toEqual([]);
+	await client.close();
+});
+
+withCleaner("a photo of only food is not whitened", async () => {
+	const dish = await processPhoto(
+		{
+			op: "dish",
+			view: { clean: false, turn: 0 },
+			box: { left: 0.1, top: 0.143, right: 0.9, bottom: 0.5 },
+		},
+		closeUp,
+	);
+	if (!dish) throw new Error("no cut");
+	const page = await processPhoto({ op: "page", view: { clean: true, turn: 0 } }, dish);
+	if (!page) throw new Error("no page");
+	const points: Array<[number, number]> = [
+		[0.5, 0.5],
+		[0.05, 0.05],
+	];
+	const [before, after] = [await look(dish, points), await look(page, points)];
+	for (const [i, point] of before.points.entries()) {
+		for (const [c, value] of point.entries()) {
+			expect(Math.abs(value - (after.points[i]?.[c] ?? 0))).toBeLessThan(6);
+		}
+	}
+	expect(await processPhoto({ op: "findDish", turn: 0 }, dish)).toBeNull();
 });
 
 test("a photo that cannot be cleaned is kept as it was taken", async () => {

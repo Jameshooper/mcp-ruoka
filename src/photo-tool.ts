@@ -22,6 +22,8 @@ export interface DishBox {
 export type PhotoJob =
 	| { op: "page"; view: PhotoView }
 	| { op: "dish"; view: PhotoView; box: DishBox }
+	// The biggest photo printed on the page, if there is one
+	| { op: "findDish"; turn: number }
 	| { op: "picture" };
 
 // Claude refuses much larger tool results
@@ -31,6 +33,7 @@ const TOOL = join(import.meta.dirname, "photos", "tool.py");
 
 function details(job: PhotoJob): Record<string, unknown> {
 	if (job.op === "picture") return {};
+	if (job.op === "findDish") return { turn: job.turn };
 	const { clean, turn } = job.view;
 	if (job.op === "page") return { clean, turn };
 	const { left, top, right, bottom } = job.box;
@@ -60,6 +63,8 @@ async function run(job: PhotoJob, photo: Uint8Array): Promise<Uint8Array | null>
 			child.exited,
 		]);
 		if (code === 0 && out.length > 0) return out;
+		// Most pages have no photo on them: nothing went wrong
+		if (job.op === "findDish" && code === 3) return null;
 		logger.warn({ op: job.op, code, problem: problem.trim().slice(-300) }, "Photo not processed");
 	} catch (error) {
 		logger.warn({ op: job.op, err: error }, "Photo tool could not start");

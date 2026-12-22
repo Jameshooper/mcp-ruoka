@@ -15,6 +15,7 @@ resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import scanner  # noqa: E402  first: it sets OpenCV's picture limit
+import cookbook  # noqa: E402
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
@@ -22,9 +23,8 @@ PICTURE_SIDE = 1000  # enough for the width of a phone, and small enough to keep
 MIN_CUT = 40  # pixels: a smaller cut-out is a mistake, not a dish
 
 
-def shrink(img: np.ndarray, side: int) -> np.ndarray:
-    f = side / max(img.shape[:2])
-    return img if f >= 1 else cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+class NoDish(Exception):
+    """No photo of a dish stands out on the page."""
 
 
 def encode(img: np.ndarray, max_bytes: int) -> bytes:
@@ -34,7 +34,7 @@ def encode(img: np.ndarray, max_bytes: int) -> bytes:
             data = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
             if len(data) <= max_bytes:
                 return data
-        img = shrink(img, int(max(img.shape[:2]) * .8))
+        img = cookbook.shrink(img, int(max(img.shape[:2]) * .8))
 
 
 def turned(img: np.ndarray, turn: int) -> np.ndarray:
@@ -42,23 +42,27 @@ def turned(img: np.ndarray, turn: int) -> np.ndarray:
 
 
 def page(data: bytes, clean: bool, turn: int) -> np.ndarray:
-    if not clean:
-        return turned(scanner._open(data), turn)
-    return cv2.imdecode(np.frombuffer(scanner.clean(data, turn=turn)[0], np.uint8), cv2.IMREAD_COLOR)
+    img = scanner._open(data)
+    return turned(cookbook.readable(cookbook.cropped(img)) if clean else img, turn)
 
 
 def dish(data: bytes, clean: bool, turn: int, box: list[float]) -> np.ndarray:
-    """The part of the shown page inside box (shares of its width and height), in the photo's own colours."""
+    """The part of the shown page inside box (shares of its width and height), in natural colours."""
     img = scanner._open(data)
-    corners = scanner.find_page(img) if clean else None
-    if corners is not None:
-        img = scanner.straighten(img, corners)
-    img = turned(img, turn)
+    img = turned(cookbook.natural(cookbook.cropped(img) if clean else img), turn)
     h, w = img.shape[:2]
     left, top, right, bottom = (round(min(max(v, 0), 1) * s) for v, s in zip(box, (w, h, w, h), strict=True))
     if right - left < MIN_CUT or bottom - top < MIN_CUT:
         raise ValueError("That part of the photo is too small.")
-    return shrink(img[top:bottom, left:right], PICTURE_SIDE)
+    return cookbook.shrink(img[top:bottom, left:right], PICTURE_SIDE)
+
+
+def find_dish(data: bytes, turn: int) -> np.ndarray:
+    """The biggest photo printed on the page, in natural colours."""
+    found = cookbook.dish_photo(cookbook.cropped(scanner._open(data)))
+    if found is None:
+        raise NoDish
+    return cookbook.shrink(turned(found, turn), PICTURE_SIDE)
 
 
 def picture(data: bytes) -> np.ndarray:
@@ -68,16 +72,18 @@ def picture(data: bytes) -> np.ndarray:
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if img is None or min(img.shape[:2]) < MIN_CUT:
         raise ValueError("Could not open the picture.")
-    return shrink(img, PICTURE_SIDE)
+    return cookbook.shrink(img, PICTURE_SIDE)
 
 
 def main() -> int:
     request = json.loads(sys.argv[1])
     data = sys.stdin.buffer.read()
-    ops = {"page": page, "dish": dish, "picture": picture}
+    ops = {"page": page, "dish": dish, "findDish": find_dish, "picture": picture}
     try:
         img = ops[request["op"]](data, **request.get("with", {}))
         sys.stdout.buffer.write(encode(img, request["maxBytes"]))
+    except NoDish:
+        return 3
     except (ValueError, MemoryError, cv2.error) as error:
         print(str(error)[:300], file=sys.stderr)
         return 2

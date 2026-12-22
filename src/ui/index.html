@@ -1641,7 +1641,7 @@ function renderInbox() {
         el("h3", {}, draft.title),
         el("div", { class: "meta" }, [draft.author ? `@${draft.author}` : "", draft.photos ? "Photo" : "Instagram", new Date(draft.createdAt).toLocaleDateString()].filter(Boolean).join(" · ")),
         draft.photos ? el("div", { class: "photos" }, Array.from({ length: draft.photos }, (_, n) => draftPhoto(draft, n + 1))) : null,
-        draft.picture ? el("img", { class: "post-picture", src: `api/drafts/${encodeURIComponent(draft.id)}/picture`, alt: "The post's picture", loading: "lazy" }) : null,
+        draft.picture ? el("img", { class: "post-picture", src: `api/drafts/${encodeURIComponent(draft.id)}/picture`, alt: "Picture for the recipe", loading: "lazy" }) : null,
         preview ? el("details", {}, el("summary", {}, "Caption"), el("p", { class: "caption" }, preview)) : null,
         claudeActions([{ label: "✨ Add to app", text: () => draftPrompt(draft), primary: true }]),
         el("div", { class: "row" },
