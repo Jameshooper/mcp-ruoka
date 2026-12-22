@@ -21,8 +21,10 @@ const DraftSchema = z.object({
 	photos: z.number().int().positive().optional(),
 	// How each photo is shown and read; none (drafts from before this existed) means as it was taken
 	views: z.array(z.object({ clean: z.boolean(), turn: z.number().int().min(0).max(3) })).optional(),
-	// Whether a picture of the dish is kept beside the file (Instagram posts)
+	// Whether a picture of the dish is kept beside the file
 	picture: z.boolean().optional(),
+	// The photo the picture was cut from; an Instagram post brings its own
+	pictureFrom: z.number().int().positive().optional(),
 });
 
 const DraftFileSchema = z.object({ drafts: z.array(DraftSchema) });
@@ -152,6 +154,14 @@ export async function addPhotoDraft(photos: Uint8Array[], now = new Date()): Pro
 	for (const photo of photos) {
 		cleaned.push(await processPhoto({ op: "page", view: { clean: true, turn: 0 } }, photo));
 	}
+	// Two results from one photo: a page to read, and the dish on it as the recipe's picture
+	let dish: { bytes: Uint8Array; from: number } | undefined;
+	for (const [i, photo] of photos.entries()) {
+		const bytes = await processPhoto({ op: "findDish", turn: 0 }, photo);
+		if (!bytes) continue;
+		dish = { bytes, from: i + 1 };
+		break;
+	}
 	return exclusive(async () => {
 		const draft: RecipeDraft = {
 			id: `photo-${crypto.randomUUID()}`,
@@ -161,12 +171,14 @@ export async function addPhotoDraft(photos: Uint8Array[], now = new Date()): Pro
 			createdAt: now.toISOString(),
 			photos: photos.length,
 			views: cleaned.map((page) => ({ clean: page !== null, turn: 0 })),
+			...(dish && { picture: true, pictureFrom: dish.from }),
 		};
 		await mkdir(join(dataDir(), "draft-photos"), { recursive: true });
 		for (const [i, bytes] of photos.entries()) await writeFile(photoFile(draft, i + 1), bytes);
 		for (const [i, page] of cleaned.entries()) {
 			if (page) await writeFile(viewFile(draft, i + 1), page);
 		}
+		if (dish) await writeFile(pictureFile(draft), dish.bytes);
 		await append(await readDrafts(), draft);
 		return draft;
 	});
@@ -201,6 +213,11 @@ export function setDraftPhotoView(
 			await writeFile(`${viewFile(draft, photo)}.tmp`, page);
 			await rename(`${viewFile(draft, photo)}.tmp`, viewFile(draft, photo));
 		}
+		if (draft.pictureFrom === photo && view.turn !== viewOf(draft, photo).turn) {
+			const original = new Uint8Array(await readFile(photoFile(draft, photo)));
+			const dish = await processPhoto({ op: "findDish", turn: view.turn }, original);
+			if (dish) await writeFile(pictureFile(draft), dish);
+		}
 		const views = Array.from({ length: draft.photos ?? 0 }, (_, i) =>
 			i === photo - 1 ? view : viewOf(draft, i + 1),
 		);
@@ -212,7 +229,7 @@ export function setDraftPhotoView(
 }
 
 // The dish on a photographed page. The box is a part of the page as shown, but it is cut from the
-// original, because making paper white spoils a photo of food.
+// original, in natural colours: making paper white spoils a photo of food.
 export async function cutDishPhoto(
 	id: string,
 	photo: number,
