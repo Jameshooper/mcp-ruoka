@@ -64,6 +64,16 @@ The Kindle's routes are a contract with the plugin, which is only updated by han
 
 **📷 Add from photo** on the Recipes tab takes up to four pictures of one recipe (a cookbook page, a card, a packet) with the phone's camera or from its library. The page redraws each one as a small JPEG before sending it, which also removes the place it was taken, and the app keeps them in the inbox (`draft-photos` in the data directory, not part of backups). The app cannot read pictures itself: **✨ Add to app** opens Claude, which looks at them with the `get_recipe_draft_photo` tool, translates the recipe, converts cups, ounces, sticks and °F to grams, millilitres and °C, adds Finnish search terms and saves it. The photos are deleted once the recipe is saved.
 
+### Shopping lists, week plans and cooking without Claude
+
+These run in the app itself, at the default store, and use no Claude allowance. Xtra products and ones flagged for cashew, walnut or peanut are never chosen (`src/household.ts`).
+
+- **🛒 Shopping list** on a recipe prices it for the chosen servings and saves it on the Meal plans tab, by aisle, with tick boxes.
+- **🗓️ Plan a week** on the Meal plans tab fills the family week from the saved recipes: by hand, or suggested by rating, current offers at the default store, price and what was planned lately, with fish and white meat and at most two red meat dinners. Only recipes tagged `dinner` that include vegetables are suggested. **Price and save** makes the shopping list.
+- **🔄 Refresh prices** looks up a saved plan again and keeps its ticks and rating. If lookups fail, the plan stays as it was.
+- **Change** next to an ingredient, or **Change product** on a shopping list, picks another product from the store. The recipe remembers it and it is bought from then on; if the store stops selling it, the Finnish search terms are used again.
+- **👩‍🍳 Start cooking** shows the method one step at a time, with a timer for every time in a step. Timers ring while the page is open and the screen is on.
+
 ### Offers tab
 
 Lists today's food offers from the default store (`RUOKA_DEFAULT_STORE_ID`) and Lidl, by category or biggest saving. Each shop is read once a day, the first time the tab is opened: the S-Kaupat API cannot list offers, so the app reads the store's food categories (about 35 requests, 20 seconds); Lidl's come from its offer pages and product search, which together cover the food in the Lidl magazine, including food sold there at its normal price. Its non-food offers are under **Middle aisle**. Lidl prices that need the Lidl Plus app are marked, and next week's are shown with their start date. K-Ruoka cannot list offers either, so the K-store in `RUOKA_K_RUOKA_STORE_ID` is searched for some 40 everyday foods; only its Plussa offers are listed, while prices count its ordinary price cuts too. Xtra products are left out. Offers are not checked for allergens.

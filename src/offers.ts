@@ -2,14 +2,13 @@ import { isAvoidedBrand } from "./brands.ts";
 import { fetchOffers as fetchKRuokaOffers } from "./browser/k-ruoka.ts";
 import { fetchOffers as fetchLidlOffers, isoDay } from "./browser/lidl.ts";
 import { type CategoryOffer, fetchStoreOffers } from "./browser/s-kaupat-offers.ts";
+import { AVOIDED_BRANDS } from "./household.ts";
 import { logger } from "./logger.ts";
 import type { ShopOffer } from "./types.ts";
 
 // The Offers tab. Reading a shop's offers takes many requests, so each shop is read once a day, on
 // the first visit, and the page asks again while that runs.
 
-// The user never buys these, on offer or not (the same rule the app's Claude messages carry)
-const AVOIDED_BRANDS = ["Xtra"];
 // A failed read is not repeated by every poll or reopened tab
 const RETRY_MS = 5 * 60_000;
 

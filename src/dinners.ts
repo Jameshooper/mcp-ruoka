@@ -105,6 +105,7 @@ export interface PlannedDinner {
 export function dinnersByDate(plans: MealPlan[]): Map<string, PlannedDinner> {
 	const byDate = new Map<string, PlannedDinner>();
 	for (const plan of plans) {
+		if (plan.kind) continue;
 		for (const meal of plan.meals) {
 			if (OTHER_MEALS_RE.test(meal.name)) continue;
 			const date = mealDate(meal, plan.createdAt);

@@ -24,6 +24,7 @@ export interface MergedIngredient {
 	key: string;
 	english: string;
 	finnish: string[];
+	product?: Ingredient["product"];
 	pantry: boolean;
 	dimension: Dimension;
 	// kg for mass, litres for volume, pieces for count
@@ -42,6 +43,8 @@ export function baseQuantity(dimension: Dimension, value: number): Quantity {
 }
 
 export function mergeKey(ingredient: Ingredient, dimension: Dimension): string {
+	// A picked product is its own line: pooling it with a search would buy something else
+	if (ingredient.product) return `#${ingredient.product.id}|${dimension}`;
 	const term = ingredient.finnish[0]?.trim().toLowerCase() ?? ingredient.english.toLowerCase();
 	return `${term}|${dimension}`;
 }
@@ -73,6 +76,7 @@ export function mergeIngredients(meals: MealIngredients[]): {
 					key,
 					english: ingredient.english,
 					finnish: ingredient.finnish,
+					...(ingredient.product && { product: ingredient.product }),
 					pantry: ingredient.pantry === true,
 					dimension: base.dimension,
 					need: base.value,

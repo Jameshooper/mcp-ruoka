@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import * as z from "zod/v4";
+import { AVOIDED_ALLERGENS, AVOIDED_BRANDS } from "./household.ts";
 import { logger } from "./logger.ts";
 import { listRecipes, type Recipe, setRecipePrice } from "./recipe-book.ts";
 import { priceIngredients } from "./tools/recipe.ts";
@@ -9,15 +10,10 @@ import { priceIngredients } from "./tools/recipe.ts";
 // Prices saved recipes at the default store in the background: a hundred recipes take minutes,
 // far longer than a tool call or a page may wait.
 
-// The household's standing rules, which a job without a chat cannot be told
-const AVOID = {
-	brands: ["Xtra"],
-	allergens: ["cashew", "kasjupähkin", "pähkin", "walnut", "peanut", "maapähkin"],
-};
+const AVOID = { brands: AVOIDED_BRANDS, allergens: AVOIDED_ALLERGENS };
 // Mutable so tests can run without real delays
-export const tuning = { retryPauseMs: 60_000 };
-// The store refusing every lookup will not improve by asking about the next recipe
-const MAX_FAILED_IN_A_ROW = 3;
+// The store blocks for longer the more it is asked, so each wait is longer than the last
+export const tuning = { retryPausesMs: [60_000, 180_000, 420_000] };
 
 const PricedIngredientSchema = z.object({
 	english: z.string(),
@@ -96,14 +92,14 @@ async function run(
 	store: { id: string; name?: string | undefined },
 	report: PricingReport,
 ): Promise<void> {
-	let failed = 0;
 	for (const recipe of recipes) {
 		const attempt = () => priceIngredients(recipe.ingredients, recipe.servings, store, AVOID);
 		const refused = (r: Awaited<ReturnType<typeof attempt>>) =>
 			r.ingredients.some((i) => i.problem === "lookup failed");
 		let result = await attempt();
-		if (refused(result)) {
-			await Bun.sleep(tuning.retryPauseMs);
+		for (const pause of tuning.retryPausesMs) {
+			if (!refused(result)) break;
+			await Bun.sleep(pause);
 			result = await attempt();
 		}
 		// A price with failed lookups in it would look like a cheap recipe
@@ -116,8 +112,7 @@ async function run(
 			priced,
 			ingredients: result.ingredients,
 		});
-		failed = usable ? 0 : failed + 1;
-		if (failed >= MAX_FAILED_IN_A_ROW) {
+		if (!usable) {
 			throw new Error("The store is refusing lookups. Try again in a few minutes.");
 		}
 	}

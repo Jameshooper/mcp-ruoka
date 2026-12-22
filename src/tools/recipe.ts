@@ -158,13 +158,30 @@ export async function resolveIngredient(
 	const searchLimit = avoidBrands.length > 0 ? limit + 10 : limit;
 	let avoidedBrand = 0;
 	try {
+		const picked = ingredient.product;
+		if (picked) {
+			triedTerms.push(picked.name);
+			const { products } = await runSearch(chain, picked.name, storeId, 10);
+			const product = products.find((p) => p.id === picked.id);
+			if (product) {
+				return {
+					english: ingredient.english,
+					pantry: ingredient.pantry === true,
+					status: "found",
+					matchedTerm: picked.name,
+					triedTerms,
+					products: [{ ...product }],
+				};
+			}
+		}
 		// Stop at the first term with hits: later terms are lower-confidence fallbacks
 		// and merging them would bury the best match in noise.
 		for (const term of ingredient.finnish) {
 			triedTerms.push(term);
 			const result = await runSearch(chain, term, storeId, searchLimit);
-			const allowed = result.products.filter((p) => !isAvoidedBrand(p, avoidBrands));
-			avoidedBrand += result.products.length - allowed.length;
+			const food = result.products.filter((p) => !p.nonFood);
+			const allowed = food.filter((p) => !isAvoidedBrand(p, avoidBrands));
+			avoidedBrand += food.length - allowed.length;
 			if (allowed.length > 0) {
 				return {
 					english: ingredient.english,

@@ -103,6 +103,9 @@ function readOffer(p: z.infer<typeof SKaupatProductSchema>): ProductOffer | null
 	};
 }
 
+const NON_FOOD =
+	/lemmik|koira|kissa|kosmeti|kauneus|hygieni|hius|ihonhoito|saippua|hammas|suunhoito|terveys|kodin|puhdist|pesuaine|lelu|vapaa-aika|pukeutu|vaatteet|astiat|elektroni|sisust|lehdet|kirjat|tupakka/i;
+
 export function mapProduct(item: z.infer<typeof ProductListItemSchema>): Product {
 	const p = item.product;
 	const { comparisonPrice, comparisonUnit } = p.pricing;
@@ -124,6 +127,7 @@ export function mapProduct(item: z.infer<typeof ProductListItemSchema>): Product
 			: null,
 		brand: p.brandName,
 		category: p.hierarchyPath[0]?.name ?? null,
+		...(p.hierarchyPath.some(({ name }) => NON_FOOD.test(name)) && { nonFood: true as const }),
 		url: p.slug ? `${ORIGIN}/tuote/${p.slug}/${p.ean}` : null,
 		...(offer && { offer }),
 		...(soldByWeight && { soldByWeight: true as const }),

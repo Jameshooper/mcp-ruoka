@@ -65,6 +65,8 @@ export interface Product {
 	imageUrl: string | null;
 	brand: string | null;
 	category: string | null;
+	// Pet food, soap and the like, which a search for an ingredient also finds
+	nonFood?: true;
 	abv?: number | null;
 	url?: string | null;
 	offer?: ProductOffer;

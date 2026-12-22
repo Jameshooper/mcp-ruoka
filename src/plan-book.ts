@@ -5,6 +5,7 @@ import * as z from "zod/v4";
 import { type ImportCounts, mergeById, uniqueId } from "./recipe-book.ts";
 import {
 	type ImportMode,
+	type Ingredient,
 	ProteinSchema,
 	StoredIngredientSchema,
 	StoredNutritionSchema,
@@ -64,6 +65,8 @@ const MealSchema = z.object({
 const ListSchema = z.object({ total: z.number(), lines: z.array(LineSchema) });
 
 export const PlanSnapshotSchema = z.object({
+	// "shopping" is the list for one recipe, which is no menu and has no balance to judge
+	kind: z.literal("shopping").optional(),
 	store: z.object({
 		chain: z.enum(["k-ruoka", "s-kaupat"]),
 		storeId: z.string(),
@@ -96,6 +99,8 @@ const PlanSchema = PlanSnapshotSchema.extend({
 	review: z.string().max(2000).optional(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
+	// When its prices were refreshed, if later than updatedAt
+	pricedAt: z.string().optional(),
 	// Product ids ticked off in the shopping list
 	checked: z.array(z.string()).default([]),
 });
@@ -163,6 +168,7 @@ export function findPlan(idOrName: string): Promise<MealPlan | undefined> {
 export function savePlan(
 	name: string,
 	snapshot: PlanSnapshot,
+	{ keepTicks = true } = {},
 ): Promise<{ plan: MealPlan; replaced: boolean }> {
 	return exclusive(async () => {
 		const plans = await readPlans();
@@ -183,12 +189,65 @@ export function savePlan(
 			createdAt: previous?.createdAt ?? now,
 			updatedAt: now,
 			// Keep ticks for products that are still on the replaced plan's list
-			checked: (previous?.checked ?? []).filter((c) => productIds.has(c)),
+			checked: (keepTicks ? (previous?.checked ?? []) : []).filter((c) => productIds.has(c)),
 		};
 		if (previous) plans[index] = plan;
 		else plans.push(plan);
 		await writePlans(plans);
 		return { plan, replaced: previous !== undefined };
+	});
+}
+
+// New prices for the same menu. updatedAt stays: the plan saved last decides which dinner an evening
+// has, and refreshing an old plan must not put its dinners back on the menu.
+export function refreshPlan(id: string, snapshot: PlanSnapshot): Promise<MealPlan | undefined> {
+	return exclusive(async () => {
+		const plans = await readPlans();
+		const index = plans.findIndex((p) => p.id === id);
+		const current = plans[index];
+		if (!current) return undefined;
+		const productIds = new Set(
+			[...snapshot.toBuy.lines, ...snapshot.pantry.lines].map((l) => l.productId),
+		);
+		const updated: MealPlan = {
+			...current,
+			...snapshot,
+			pricedAt: new Date().toISOString(),
+			checked: current.checked.filter((c) => productIds.has(c)),
+		};
+		plans[index] = updated;
+		await writePlans(plans);
+		return updated;
+	});
+}
+
+// Buys `product` for an ingredient wherever the plan uses it, under any of its names. Returns those
+// names, so the recipes behind the meals can be changed too.
+export function setPlanProduct(
+	id: string,
+	ingredient: string,
+	product: NonNullable<Ingredient["product"]>,
+): Promise<{ plan: MealPlan; names: string[] } | undefined> {
+	return exclusive(async () => {
+		const plans = await readPlans();
+		const index = plans.findIndex((p) => p.id === id);
+		const current = plans[index];
+		if (!current) return undefined;
+		const term = (i: Ingredient) => i.finnish[0]?.trim().toLowerCase();
+		const all = current.meals.flatMap((m) => m.ingredients);
+		const terms = new Set(all.filter((i) => i.english === ingredient).map(term));
+		const names = [...new Set(all.filter((i) => terms.has(term(i))).map((i) => i.english))];
+		if (names.length === 0) return undefined;
+		const plan: MealPlan = {
+			...current,
+			meals: current.meals.map((meal) => ({
+				...meal,
+				ingredients: meal.ingredients.map((i) => (terms.has(term(i)) ? { ...i, product } : i)),
+			})),
+		};
+		plans[index] = plan;
+		await writePlans(plans);
+		return { plan, names };
 	});
 }
 

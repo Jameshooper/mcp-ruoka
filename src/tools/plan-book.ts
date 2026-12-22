@@ -46,6 +46,7 @@ export function registerPlanBookTools(server: McpServer): void {
 				plans: plans.map((p) => ({
 					id: p.id,
 					name: p.name,
+					...(p.kind && { kind: p.kind }),
 					updatedAt: p.updatedAt,
 					store: p.store,
 					meals: p.meals.map((m) => m.name),

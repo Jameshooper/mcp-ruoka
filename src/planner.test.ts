@@ -73,7 +73,7 @@ test("incomparable units are skipped", () => {
 	const { merged } = mergeIngredients([
 		{
 			meal: "Mon",
-			ingredients: [{ english: "milk", finnish: ["maito"], quantity: { amount: 1, unit: "l" } }],
+			ingredients: [{ english: "milk", finnish: ["maito"], quantity: { amount: 1, unit: "pcs" } }],
 		},
 	]);
 	const item = merged[0];

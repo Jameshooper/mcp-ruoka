@@ -21,6 +21,7 @@ import {
 	mergeIngredients,
 	mergeKey,
 	type PackChoice,
+	type Preference,
 } from "../planner.ts";
 import { findRecipe, scaleRecipe } from "../recipe-book.ts";
 import {
@@ -29,6 +30,7 @@ import {
 	IngredientSchema,
 	NutritionSchema,
 	PROTEIN_CATEGORIES,
+	type Protein,
 	ProteinSchema,
 } from "../schemas.ts";
 import { resolveStoreName } from "../store-names.ts";
@@ -94,13 +96,13 @@ const MealSchema = z.object({
 		.describe("Cooking time of an inline meal"),
 });
 
-type Meal = z.infer<typeof MealSchema>;
+export type Meal = z.infer<typeof MealSchema>;
 
 function round2(n: number): number {
 	return Math.round(n * 100) / 100;
 }
 
-type ResolvedMeal = Omit<PlannedMeal, "name"> & {
+export type ResolvedMeal = Omit<PlannedMeal, "name"> & {
 	ingredients: Ingredient[];
 	date?: string;
 	steps: string[];
@@ -113,7 +115,7 @@ type ResolvedMeal = Omit<PlannedMeal, "name"> & {
 };
 
 // Explicit fields on the meal override what the saved recipe says
-async function resolveMeal(meal: Meal): Promise<ResolvedMeal | string> {
+export async function resolveMeal(meal: Meal): Promise<ResolvedMeal | string> {
 	const base = { servings: meal.servings, ...(meal.date && { date: meal.date }) };
 	if (meal.recipe) {
 		const recipe = await findRecipe(meal.recipe);
@@ -246,6 +248,255 @@ function fillMealCosts(
 	}
 }
 
+export interface PlanOptions {
+	chain: "k-ruoka" | "s-kaupat";
+	storeId: string;
+	storeName?: string | undefined;
+	budget?: number | undefined;
+	preference: Preference;
+	avoidAllergens?: string[] | undefined;
+	avoidBrands?: string[] | undefined;
+	includeLocation: boolean;
+	requireProteins: Protein[];
+	maxRedMeatMeals: number;
+	minProteinPerPortionG?: number | undefined;
+	// Details still missing at this time are reported as unchecked
+	deadline: number;
+}
+
+// Prices the meals as one shopping list. `blocked` says why the result must not be saved.
+export async function buildPlan(
+	resolvedMeals: Array<ResolvedMeal & { name: string }>,
+	{
+		chain,
+		storeId,
+		storeName,
+		budget,
+		preference,
+		avoidAllergens,
+		avoidBrands,
+		includeLocation,
+		requireProteins,
+		maxRedMeatMeals,
+		minProteinPerPortionG,
+		deadline,
+	}: PlanOptions,
+) {
+	const inputs = resolvedMeals.map((m) => ({ meal: m.name, ingredients: m.ingredients }));
+
+	const { merged, unquantified } = mergeIngredients(inputs);
+	const searched = await mapPool(merged, chain === "s-kaupat" ? 4 : 1, (item) =>
+		resolveIngredient(
+			{
+				english: item.english,
+				finnish: item.finnish,
+				...(item.product && { product: item.product }),
+			},
+			chain,
+			storeId,
+			5,
+			avoidBrands,
+		).then((result) => ({ item, result })),
+	);
+
+	const avoidTerms = avoidAllergens ?? [];
+	// The product that would be bought is checked, then the next best if it is flagged
+	const lines = await mapPool(searched, chain === "s-kaupat" ? 4 : 1, async ({ item, result }) => {
+		let candidates = [...result.products];
+		let excludedByAllergen = 0;
+		for (;;) {
+			const choice = choosePack(candidates, item, preference);
+			if (!choice || chain !== "s-kaupat" || avoidTerms.length === 0) {
+				return { item, result, choice, excludedByAllergen };
+			}
+			if (Date.now() > deadline) {
+				choice.product.allergenCheck = { status: "pending", flags: [] };
+				return { item, result, choice, excludedByAllergen };
+			}
+			const check = await getProductAllergens(choice.product.id, storeId).then(
+				(details) => matchAvoidTerms(details, avoidTerms),
+				(): AllergenCheck => ({ status: "unknown", flags: [] }),
+			);
+			choice.product.allergenCheck = check;
+			if (check.status !== "flagged") return { item, result, choice, excludedByAllergen };
+			excludedByAllergen++;
+			candidates = candidates.filter((p) => p !== choice.product);
+		}
+	});
+
+	if (chain === "s-kaupat" && includeLocation) {
+		const locations = new Map<string, ProductLocation | null>();
+		const lookups = lines.flatMap((l) =>
+			l.choice
+				? [
+						shelfLocation(l.choice.product.id, storeId).then((loc) => {
+							locations.set(l.choice?.product.id ?? "", loc);
+						}),
+					]
+				: [],
+		);
+		await Promise.race([
+			Promise.all(lookups),
+			new Promise<void>((resolve) => setTimeout(resolve, Math.max(deadline - Date.now(), 1_000))),
+		]);
+		for (const l of lines) {
+			if (l.choice) l.choice.product.location = locations.get(l.choice.product.id) ?? null;
+		}
+	}
+
+	const shopping = lines.flatMap((l) => (l.choice ? [{ ...l, choice: l.choice }] : []));
+	await fillMealNutrition(resolvedMeals, shopping, chain, storeId, deadline);
+	fillMealCosts(resolvedMeals, shopping);
+	const buy = shopping.filter((l) => !l.item.pantry);
+	const pantry = shopping.filter((l) => l.item.pantry);
+
+	const lineOutput = (l: (typeof shopping)[number]) => ({
+		ingredient: l.item.english,
+		needed: formatAmount(l.item.dimension, l.item.need),
+		product: l.choice.product.name,
+		productId: l.choice.product.id,
+		url: l.choice.product.url ?? null,
+		packSize: l.choice.packSize,
+		packages: l.choice.packages,
+		unitPrice: l.choice.product.unitPrice,
+		cost: l.choice.cost,
+		leftover: formatAmount(l.item.dimension, l.choice.leftover),
+		leftoverValue: l.choice.leftoverValue,
+		usedIn: l.item.uses.map((u) => `${u.meal}: ${u.quantity.amount} ${u.quantity.unit}`),
+		...(l.choice.product.soldByWeight && { soldByWeight: true }),
+		...(l.choice.product.offer && {
+			offer: l.choice.product.offer,
+			offerSaving: offerSaving(l.choice.product, {
+				packages: l.choice.packages,
+				basketCost: l.choice.cost,
+			}),
+		}),
+		...(l.choice.product.location !== undefined && { location: l.choice.product.location }),
+	});
+
+	const sum = (rows: typeof shopping, pick: (r: (typeof shopping)[number]) => number) =>
+		round2(rows.reduce((total, r) => total + pick(r), 0));
+	const buyTotal = sum(buy, (r) => r.choice.cost);
+	const separateTotal = sum(buy, (r) => r.choice.separateCost);
+	const wasteValue = sum(buy, (r) => r.choice.leftoverValue);
+
+	const wasteAlerts = buy
+		.filter((r) => r.choice.leftoverValue >= 0.5)
+		.sort((a, b) => b.choice.leftoverValue - a.choice.leftoverValue)
+		.map(
+			(r) =>
+				`${formatAmount(r.item.dimension, r.choice.leftover)} of ${r.item.english} left over (about ${r.choice.leftoverValue.toFixed(2)} EUR): use it in another meal`,
+		);
+
+	// Without this the list would look fully checked when some labels could not be read
+	const allergensUnverified = shopping.flatMap((l) =>
+		avoidTerms.length > 0 && l.choice.product.allergenCheck?.status !== "no_match"
+			? [
+					{
+						ingredient: l.item.english,
+						product: l.choice.product.name,
+						reason:
+							l.choice.product.allergenCheck?.note ?? "the store's label could not be checked",
+					},
+				]
+			: [],
+	);
+
+	const costDrivers = [...buy]
+		.sort((a, b) => b.choice.cost - a.choice.cost)
+		.slice(0, 5)
+		.map((r) => ({ ingredient: r.item.english, cost: r.choice.cost }));
+
+	const missing = lines
+		.filter((l) => !l.choice)
+		.map((l) => ({
+			ingredient: l.item.english,
+			reason:
+				l.result.status === "error"
+					? `lookup failed: ${l.result.error ?? "unknown error"}`
+					: l.result.products.length === 0
+						? l.result.avoidedBrand
+							? "only avoided brands found in this store"
+							: "not found in this store"
+						: l.excludedByAllergen === l.result.products.length
+							? "every candidate matches an avoided allergen"
+							: "price or unit not comparable",
+		}));
+
+	const resolvedName = await resolveStoreName(chain, storeId, storeName);
+	const output = {
+		store: { chain, storeId, ...(resolvedName && { name: resolvedName }) },
+		meals: inputs.map((m) => m.meal),
+		mealCosts: resolvedMeals.map((m) => ({ meal: m.name, ...m.cost })),
+		toBuy: {
+			total: buyTotal,
+			lines: buy.map(lineOutput),
+		},
+		pantry: {
+			total: sum(pantry, (r) => r.choice.cost),
+			lines: pantry.map(lineOutput),
+		},
+		...(budget !== undefined && {
+			budget: {
+				limit: budget,
+				status: buyTotal <= budget ? "within" : "over",
+				difference: round2(Math.abs(budget - buyTotal)),
+			},
+		}),
+		pooling: {
+			boughtSeparately: separateTotal,
+			pooled: buyTotal,
+			saved: round2(separateTotal - buyTotal),
+		},
+		waste: { leftoverValue: wasteValue, alerts: wasteAlerts },
+		balance: assessBalance(resolvedMeals, {
+			requireProteins,
+			maxRedMeatMeals,
+			...(minProteinPerPortionG !== undefined && { minProteinG: minProteinPerPortionG }),
+		}),
+		nutrition: summarizeNutrition(resolvedMeals),
+		costDrivers,
+		...(buy.some((l) => l.choice.product.offer) && {
+			offerSavings: sum(buy, (l) =>
+				offerSaving(l.choice.product, {
+					packages: l.choice.packages,
+					basketCost: l.choice.cost,
+				}),
+			),
+		}),
+		...(allergensUnverified.length > 0 && { allergensUnverified }),
+		...(missing.length > 0 && { missing }),
+		...(unquantified.length > 0 && { unquantified }),
+		note: "Totals are whole packs. leftoverValue prices the unused part at the product's unit price. no_match on allergens is not a safety guarantee: check labels.",
+	};
+
+	// A plan priced from failed lookups would understate the shopping list, so it is not kept
+	const lookupFailures = lines.filter((l) => l.result.status === "error").length;
+	const blocked =
+		lookupFailures > 0
+			? `${lookupFailures} ingredient lookups failed, so the totals are incomplete and the plan was not saved.`
+			: shopping.length === 0
+				? "Nothing could be priced, so the plan was not saved."
+				: null;
+	const snapshot: PlanSnapshot = {
+		store: output.store,
+		...(budget !== undefined && { budget }),
+		meals: resolvedMeals.map(({ recipeId, ...meal }) => ({
+			...meal,
+			...(recipeId && { recipe: recipeId }),
+		})),
+		toBuy: output.toBuy,
+		pantry: output.pantry,
+		missing,
+		unquantified,
+		balance: output.balance,
+		nutrition: output.nutrition,
+		waste: { leftoverValue: output.waste.leftoverValue },
+		pooling: { saved: output.pooling.saved },
+	};
+	return { output, snapshot, lookupFailures, blocked };
+}
+
 export function registerMealPlanTool(server: McpServer): void {
 	server.registerTool(
 		"plan_meals",
@@ -346,223 +597,24 @@ export function registerMealPlanTool(server: McpServer): void {
 			const resolvedMeals = resolved.flatMap(({ meal, content }) =>
 				typeof content === "string" ? [] : [{ name: meal.name, ...content }],
 			);
-			const inputs = resolvedMeals.map((m) => ({ meal: m.name, ingredients: m.ingredients }));
-
-			const { merged, unquantified } = mergeIngredients(inputs);
-			const searched = await mapPool(merged, chain === "s-kaupat" ? 4 : 1, (item) =>
-				resolveIngredient(
-					{ english: item.english, finnish: item.finnish },
-					chain,
-					storeId,
-					5,
-					avoidBrands,
-				).then((result) => ({ item, result })),
-			);
-
-			const avoidTerms = avoidAllergens ?? [];
-			// The product that would be bought is checked, then the next best if it is flagged
-			const lines = await mapPool(
-				searched,
-				chain === "s-kaupat" ? 4 : 1,
-				async ({ item, result }) => {
-					let candidates = [...result.products];
-					let excludedByAllergen = 0;
-					for (;;) {
-						const choice = choosePack(candidates, item, preference);
-						if (!choice || chain !== "s-kaupat" || avoidTerms.length === 0) {
-							return { item, result, choice, excludedByAllergen };
-						}
-						if (Date.now() > deadline) {
-							choice.product.allergenCheck = { status: "pending", flags: [] };
-							return { item, result, choice, excludedByAllergen };
-						}
-						const check = await getProductAllergens(choice.product.id, storeId).then(
-							(details) => matchAvoidTerms(details, avoidTerms),
-							(): AllergenCheck => ({ status: "unknown", flags: [] }),
-						);
-						choice.product.allergenCheck = check;
-						if (check.status !== "flagged") return { item, result, choice, excludedByAllergen };
-						excludedByAllergen++;
-						candidates = candidates.filter((p) => p !== choice.product);
-					}
-				},
-			);
-
-			if (chain === "s-kaupat" && includeLocation) {
-				const locations = new Map<string, ProductLocation | null>();
-				const lookups = lines.flatMap((l) =>
-					l.choice
-						? [
-								shelfLocation(l.choice.product.id, storeId).then((loc) => {
-									locations.set(l.choice?.product.id ?? "", loc);
-								}),
-							]
-						: [],
-				);
-				await Promise.race([
-					Promise.all(lookups),
-					new Promise<void>((resolve) =>
-						setTimeout(resolve, Math.max(deadline - Date.now(), 1_000)),
-					),
-				]);
-				for (const l of lines) {
-					if (l.choice) l.choice.product.location = locations.get(l.choice.product.id) ?? null;
-				}
-			}
-
-			const shopping = lines.flatMap((l) => (l.choice ? [{ ...l, choice: l.choice }] : []));
-			await fillMealNutrition(resolvedMeals, shopping, chain, storeId, deadline);
-			fillMealCosts(resolvedMeals, shopping);
-			const buy = shopping.filter((l) => !l.item.pantry);
-			const pantry = shopping.filter((l) => l.item.pantry);
-
-			const lineOutput = (l: (typeof shopping)[number]) => ({
-				ingredient: l.item.english,
-				needed: formatAmount(l.item.dimension, l.item.need),
-				product: l.choice.product.name,
-				productId: l.choice.product.id,
-				url: l.choice.product.url ?? null,
-				packSize: l.choice.packSize,
-				packages: l.choice.packages,
-				unitPrice: l.choice.product.unitPrice,
-				cost: l.choice.cost,
-				leftover: formatAmount(l.item.dimension, l.choice.leftover),
-				leftoverValue: l.choice.leftoverValue,
-				usedIn: l.item.uses.map((u) => `${u.meal}: ${u.quantity.amount} ${u.quantity.unit}`),
-				...(l.choice.product.soldByWeight && { soldByWeight: true }),
-				...(l.choice.product.offer && {
-					offer: l.choice.product.offer,
-					offerSaving: offerSaving(l.choice.product, {
-						packages: l.choice.packages,
-						basketCost: l.choice.cost,
-					}),
-				}),
-				...(l.choice.product.location !== undefined && { location: l.choice.product.location }),
+			const { output, snapshot, lookupFailures, blocked } = await buildPlan(resolvedMeals, {
+				chain,
+				storeId,
+				storeName,
+				budget,
+				preference,
+				avoidAllergens,
+				avoidBrands,
+				includeLocation,
+				requireProteins,
+				maxRedMeatMeals,
+				minProteinPerPortionG,
+				deadline,
 			});
-
-			const sum = (rows: typeof shopping, pick: (r: (typeof shopping)[number]) => number) =>
-				round2(rows.reduce((total, r) => total + pick(r), 0));
-			const buyTotal = sum(buy, (r) => r.choice.cost);
-			const separateTotal = sum(buy, (r) => r.choice.separateCost);
-			const wasteValue = sum(buy, (r) => r.choice.leftoverValue);
-
-			const wasteAlerts = buy
-				.filter((r) => r.choice.leftoverValue >= 0.5)
-				.sort((a, b) => b.choice.leftoverValue - a.choice.leftoverValue)
-				.map(
-					(r) =>
-						`${formatAmount(r.item.dimension, r.choice.leftover)} of ${r.item.english} left over (about ${r.choice.leftoverValue.toFixed(2)} EUR): use it in another meal`,
-				);
-
-			// Without this the list would look fully checked when some labels could not be read
-			const allergensUnverified = shopping.flatMap((l) =>
-				avoidTerms.length > 0 && l.choice.product.allergenCheck?.status !== "no_match"
-					? [
-							{
-								ingredient: l.item.english,
-								product: l.choice.product.name,
-								reason:
-									l.choice.product.allergenCheck?.note ?? "the store's label could not be checked",
-							},
-						]
-					: [],
-			);
-
-			const costDrivers = [...buy]
-				.sort((a, b) => b.choice.cost - a.choice.cost)
-				.slice(0, 5)
-				.map((r) => ({ ingredient: r.item.english, cost: r.choice.cost }));
-
-			const missing = lines
-				.filter((l) => !l.choice)
-				.map((l) => ({
-					ingredient: l.item.english,
-					reason:
-						l.result.status === "error"
-							? `lookup failed: ${l.result.error ?? "unknown error"}`
-							: l.result.products.length === 0
-								? l.result.avoidedBrand
-									? "only avoided brands found in this store"
-									: "not found in this store"
-								: l.excludedByAllergen === l.result.products.length
-									? "every candidate matches an avoided allergen"
-									: "price or unit not comparable",
-				}));
-
-			const resolvedName = await resolveStoreName(chain, storeId, storeName);
-			const output = {
-				store: { chain, storeId, ...(resolvedName && { name: resolvedName }) },
-				meals: inputs.map((m) => m.meal),
-				mealCosts: resolvedMeals.map((m) => ({ meal: m.name, ...m.cost })),
-				toBuy: {
-					total: buyTotal,
-					lines: buy.map(lineOutput),
-				},
-				pantry: {
-					total: sum(pantry, (r) => r.choice.cost),
-					lines: pantry.map(lineOutput),
-				},
-				...(budget !== undefined && {
-					budget: {
-						limit: budget,
-						status: buyTotal <= budget ? "within" : "over",
-						difference: round2(Math.abs(budget - buyTotal)),
-					},
-				}),
-				pooling: {
-					boughtSeparately: separateTotal,
-					pooled: buyTotal,
-					saved: round2(separateTotal - buyTotal),
-				},
-				waste: { leftoverValue: wasteValue, alerts: wasteAlerts },
-				balance: assessBalance(resolvedMeals, {
-					requireProteins,
-					maxRedMeatMeals,
-					...(minProteinPerPortionG !== undefined && { minProteinG: minProteinPerPortionG }),
-				}),
-				nutrition: summarizeNutrition(resolvedMeals),
-				costDrivers,
-				...(buy.some((l) => l.choice.product.offer) && {
-					offerSavings: sum(buy, (l) =>
-						offerSaving(l.choice.product, {
-							packages: l.choice.packages,
-							basketCost: l.choice.cost,
-						}),
-					),
-				}),
-				...(allergensUnverified.length > 0 && { allergensUnverified }),
-				...(missing.length > 0 && { missing }),
-				...(unquantified.length > 0 && { unquantified }),
-				note: "Totals are whole packs. leftoverValue prices the unused part at the product's unit price. no_match on allergens is not a safety guarantee: check labels.",
-			};
-
-			// A plan priced from failed lookups would understate the shopping list, so it is not kept
-			const lookupFailures = lines.filter((l) => l.result.status === "error").length;
-			const saveBlocked =
-				saveAs && (shopping.length === 0 || lookupFailures > 0)
-					? shopping.length === 0
-						? "Nothing could be priced, so the plan was not saved."
-						: `${lookupFailures} ingredient lookups failed, so the totals are incomplete and the plan was not saved.`
-					: null;
+			const saveBlocked = saveAs ? blocked : null;
 
 			let saved: { id: string; name: string; replaced: boolean } | undefined;
 			if (saveAs && !saveBlocked) {
-				const snapshot: PlanSnapshot = {
-					store: output.store,
-					...(budget !== undefined && { budget }),
-					meals: resolvedMeals.map(({ recipeId, ...meal }) => ({
-						...meal,
-						...(recipeId && { recipe: recipeId }),
-					})),
-					toBuy: output.toBuy,
-					pantry: output.pantry,
-					missing,
-					unquantified,
-					balance: output.balance,
-					nutrition: output.nutrition,
-					waste: { leftoverValue: output.waste.leftoverValue },
-					pooling: { saved: output.pooling.saved },
-				};
 				const { plan, replaced } = await savePlan(saveAs, snapshot);
 				saved = { id: plan.id, name: plan.name, replaced };
 			}
