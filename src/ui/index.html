@@ -1336,7 +1336,7 @@ function offersFor(recipe) {
 
 function offerLines(recipe) {
   return offersFor(recipe).map(({ shopName, offer }) =>
-    el("div", { class: "meta" }, `🏷️ ${offer.name} −${offer.savingPercent} % · ${shopName}${offer.needsApp ? ` (${offer.needsApp} app)` : ""}${offer.validUntil ? ` · until ${shortDate(offer.validUntil)}` : ""}`),
+    el("div", { class: "meta" }, `🏷️ ${offer.name} −${offer.savingPercent} % · ${shopName}${offer.needsApp ? ` (${offer.needsApp} app)` : ""}${offer.needsCard ? ` (${offer.needsCard} card)` : ""}${offer.validUntil ? ` · until ${shortDate(offer.validUntil)}` : ""}`),
   );
 }
 
@@ -1554,6 +1554,7 @@ function offerRow(offer) {
   const chips = [
     offer.savingPercent ? chip(`−${offer.savingPercent} %`, "green") : null,
     offer.needsApp ? chip(`${offer.needsApp} app`, "blue") : null,
+    offer.needsCard ? chip(`${offer.needsCard} card`, "blue") : null,
   ].filter(Boolean);
   const was = bundle ? (single ? `${euro(single)}${per} each` : "") : offer.regularPrice ? `was ${euro(offer.regularPrice)}${per}` : "";
   return el(offer.url ? "a" : "div", { class: "offer", ...(offer.url && { href: offer.url, target: "_blank", rel: "noopener" }) },
