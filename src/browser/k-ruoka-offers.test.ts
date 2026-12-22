@@ -69,6 +69,11 @@ test("K-Ruoka: the store's offers are gathered from searches, once each and food
 			if (query === "kala") {
 				return search({ normal, batch }, "Matkalaukku", "Vapaa-aika ja urheilu");
 			}
+			// An ordinary price cut is not a Plussa offer
+			if (query === "maito") {
+				const discount = { price: 4, discountType: "STANDARD", ...period };
+				return search({ normal, discount }, "Maito 1 l", "Maito, juusto, munat ja rasvat");
+			}
 			return search(query === "lohi" ? { normal, batch } : { normal });
 		},
 		0,

@@ -128,7 +128,7 @@ function parseProduct(item: z.infer<typeof ApiProductSchema>): Product {
 		...(cut && normal && { regularPrice: normal.price }),
 		...(deal && { multiBuy: { quantity, price: deal.price } }),
 		...(source.endDate && { validUntil: isoDay(new Date(source.endDate)) }),
-		...(isPlussa(source) && { needsCard: "Plussa" }),
+		...([cut, deal].some((d) => d && isPlussa(d)) && { needsCard: "Plussa" }),
 	};
 
 	return {
@@ -379,7 +379,8 @@ const FOOD_CATEGORIES = new Map([
 export function toShopOffer(product: Product): ShopOffer | null {
 	const { offer, price, unitPrice } = product;
 	const category = FOOD_CATEGORIES.get(product.category ?? "");
-	if (!offer || !category) return null;
+	// The user only wants the Plussa offers listed; ordinary price cuts still count in prices
+	if (!offer?.needsCard || !category) return null;
 	const { multiBuy } = offer;
 	const regular = offer.regularPrice ?? (multiBuy ? price : null);
 	const now = multiBuy ? multiBuy.price / multiBuy.quantity : price;
@@ -395,7 +396,7 @@ export function toShopOffer(product: Product): ShopOffer | null {
 		...(saving > 0 && { savingPercent: saving }),
 		...(multiBuy && { multiBuy }),
 		...(unitPrice && !perKg && { details: unitPrice }),
-		...(offer.needsCard && { needsCard: offer.needsCard }),
+		needsCard: offer.needsCard,
 		...(offer.validUntil && { validUntil: offer.validUntil }),
 		url: null,
 	};
@@ -415,7 +416,7 @@ export async function fetchOffers(
 		for (const product of products) {
 			const offer = toShopOffer(product);
 			if (offer) offers.set(offer.id, offer);
-			else if (product.offer) skipped.add(product.category ?? "none");
+			else if (product.offer?.needsCard) skipped.add(product.category ?? "none");
 		}
 		// One browser page serves everything, so leave room for the user's own searches
 		await Bun.sleep(pauseMs);
