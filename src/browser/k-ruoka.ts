@@ -312,49 +312,74 @@ export async function getStores(city?: string): Promise<Store[]> {
 }
 
 // K-Ruoka has no known way to list a store's offers, so everyday foods are searched one by one and
-// what is on offer is kept, under the category it was searched for
-const OFFER_SEARCHES: Record<string, string[]> = {
-	Fish: ["lohi", "kala", "katkarapu"],
-	Meat: [
-		"broileri",
-		"kana",
-		"kalkkuna",
-		"jauheliha",
-		"nauta",
-		"possu",
-		"makkara",
-		"kinkku",
-		"pekoni",
-	],
-	"Dairy and eggs": ["juusto", "maito", "kerma", "jogurtti", "voi", "kananmuna"],
-	"Fruit and vegetables": [
-		"peruna",
-		"porkkana",
-		"sipuli",
-		"tomaatti",
-		"kurkku",
-		"paprika",
-		"salaatti",
-		"kaali",
-		"sieni",
-		"omena",
-		"banaani",
-		"marja",
-	],
-	Bread: ["leipä", "tortilla"],
-	"Dry goods": ["pasta", "riisi", "papu"],
-	"Sauces and spices": ["kastike", "öljy"],
-	Drinks: ["kahvi", "mehu"],
-	"Ready meals": ["pizza"],
-};
+// what is on offer is kept
+const OFFER_SEARCHES = [
+	"lohi",
+	"kala",
+	"katkarapu",
+	"broileri",
+	"kana",
+	"kalkkuna",
+	"jauheliha",
+	"nauta",
+	"possu",
+	"makkara",
+	"kinkku",
+	"pekoni",
+	"juusto",
+	"maito",
+	"kerma",
+	"jogurtti",
+	"voi",
+	"kananmuna",
+	"peruna",
+	"porkkana",
+	"sipuli",
+	"tomaatti",
+	"kurkku",
+	"paprika",
+	"salaatti",
+	"kaali",
+	"sieni",
+	"omena",
+	"banaani",
+	"marja",
+	"leipä",
+	"tortilla",
+	"pasta",
+	"riisi",
+	"papu",
+	"kastike",
+	"öljy",
+	"kahvi",
+	"mehu",
+	"pizza",
+];
 const OFFER_SEARCH_LIMIT = 100;
 const OFFER_SEARCH_PAUSE_MS = 250;
-// Pet food and shampoo turn up in searches for meat, fish and fruit
-const NOT_FOOD = /kissan|koiran|lemmikki|shampoo|hoitoaine|saippua|hygienia|kosmetiikka/i;
 
-export function toShopOffer(product: Product, category: string): ShopOffer | null {
+// The search matches loosely ("lohi" finds suitcases), so only the site's own food categories count.
+// "Lapset" has baby food but mostly toys, and stays out.
+const FOOD_CATEGORIES = new Map([
+	["Hedelmät ja vihannekset", "Fruit and vegetables"],
+	["Liha ja kasviproteiinit", "Meat"],
+	["Kala ja merenelävät", "Fish"],
+	["Maito, juusto, munat ja rasvat", "Dairy and eggs"],
+	["Leivät, keksit ja leivonnaiset", "Bread"],
+	["Valmisruoka", "Ready meals"],
+	["Pakasteet", "Frozen"],
+	["Kuivat elintarvikkeet ja leivonta", "Dry goods"],
+	["Texmex ja maailman maut", "Dry goods"],
+	["Mausteet ja maustaminen", "Sauces and spices"],
+	["Öljyt, etikat ja salaattikastikkeet", "Sauces and spices"],
+	["Juomat", "Drinks"],
+	["Makeiset ja naposteltavat", "Sweets and snacks"],
+]);
+
+export function toShopOffer(product: Product): ShopOffer | null {
 	const { offer, price, unitPrice } = product;
-	if (!offer || NOT_FOOD.test(`${product.name} ${product.category ?? ""}`)) return null;
+	const category = FOOD_CATEGORIES.get(product.category ?? "");
+	if (!offer || !category) return null;
 	const { multiBuy } = offer;
 	const regular = offer.regularPrice ?? (multiBuy ? price : null);
 	const now = multiBuy ? multiBuy.price / multiBuy.quantity : price;
@@ -383,18 +408,21 @@ export async function fetchOffers(
 ): Promise<ShopOffer[]> {
 	const offers = new Map<string, ShopOffer>();
 	let read = 0;
-	for (const [category, queries] of Object.entries(OFFER_SEARCHES)) {
-		for (const query of queries) {
-			const { products } = await search(query, storeId, OFFER_SEARCH_LIMIT, true);
-			read += products.length;
-			for (const product of products) {
-				const offer = toShopOffer(product, category);
-				if (offer && !offers.has(offer.id)) offers.set(offer.id, offer);
-			}
-			// One browser page serves everything, so leave room for the user's own searches
-			await Bun.sleep(pauseMs);
+	const skipped = new Set<string>();
+	for (const query of OFFER_SEARCHES) {
+		const { products } = await search(query, storeId, OFFER_SEARCH_LIMIT, true);
+		read += products.length;
+		for (const product of products) {
+			const offer = toShopOffer(product);
+			if (offer) offers.set(offer.id, offer);
+			else if (product.offer) skipped.add(product.category ?? "none");
 		}
+		// One browser page serves everything, so leave room for the user's own searches
+		await Bun.sleep(pauseMs);
 	}
-	logger.info({ storeId, read, offers: offers.size }, "K-Ruoka offers read");
+	logger.info(
+		{ storeId, read, offers: offers.size, skippedCategories: [...skipped] },
+		"K-Ruoka offers read",
+	);
 	return [...offers.values()];
 }

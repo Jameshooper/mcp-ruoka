@@ -1,13 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import { matchRecipe } from "../offer-match.ts";
-import { currentOffers } from "../offers.ts";
+import { currentOffers, type ShopOffers } from "../offers.ts";
 import { listRecipes } from "../recipe-book.ts";
 import type { ShopOffer } from "../types.ts";
 
 // Under the ~60s limit MCP clients commonly apply; the first read of the day takes about 20
 const WAIT_MS = 45_000;
 const MAX_RECIPES = 30;
+// A K-Citymarket alone has about a thousand offers
+const MAX_PER_CATEGORY = 15;
 
 const euro = (value: number) => `${value.toFixed(2)} €`;
 
@@ -44,12 +46,43 @@ async function readyOffers() {
 	return shops;
 }
 
+export function shopSummary({ name, status, error, offers }: ShopOffers) {
+	const byCategory = new Map<string, ShopOffer[]>();
+	for (const offer of offers) {
+		byCategory.set(offer.category, [...(byCategory.get(offer.category) ?? []), offer]);
+	}
+	const groups = [...byCategory].map(
+		([category, group]) =>
+			[
+				category,
+				group.toSorted((a, b) => (b.savingPercent ?? 0) - (a.savingPercent ?? 0)),
+			] as const,
+	);
+	const hidden = groups.filter(([, group]) => group.length > MAX_PER_CATEGORY);
+	return {
+		name,
+		status,
+		...(error && { error }),
+		offers: Object.fromEntries(
+			groups.map(([category, group]) => [
+				category,
+				group.slice(0, MAX_PER_CATEGORY).map(offerLine),
+			]),
+		),
+		...(hidden.length > 0 && {
+			smallerSavingsNotListed: Object.fromEntries(
+				hidden.map(([category, group]) => [category, group.length - MAX_PER_CATEGORY]),
+			),
+		}),
+	};
+}
+
 export function registerOffersTool(server: McpServer): void {
 	server.registerTool(
 		"list_offers",
 		{
 			description:
-				"List the food on offer now and in the coming days at the user's default store, Lidl and, when set up, a K-store, and the saved recipes that use it, best first. Call this BEFORE choosing dishes for a meal plan or suggesting a recipe, and prefer dishes whose main ingredients are on offer, as long as the plan stays balanced and varied. Check the dates: the offer must be valid on the day of shopping. Then price as usual with plan_meals or find_recipe_ingredients, whose prices already include that store's offers (for a K-store, with the Plussa card). Lidl cannot be priced there: name a worthwhile Lidl offer as a tip with its price, never in the store's totals. Offers are NOT checked for allergens: pricing with avoidAllergens does that for the store, and for Lidl and K-stores tell the user to check the label. Tell the user which offers shaped the menu.",
+				"List the food on offer now and in the coming days at the user's default store, Lidl and, when set up, a K-store, and the saved recipes that use it, best first. Call this BEFORE choosing dishes for a meal plan or suggesting a recipe, and prefer dishes whose main ingredients are on offer, as long as the plan stays balanced and varied. Each shop shows its 15 biggest savings per category; search_products shows the offer on any other food. Check the dates: the offer must be valid on the day of shopping. Then price as usual with plan_meals or find_recipe_ingredients, whose prices already include that store's offers (for a K-store, with the Plussa card). Lidl cannot be priced there: name a worthwhile Lidl offer as a tip with its price, never in the store's totals. Offers are NOT checked for allergens: pricing with avoidAllergens does that for the store, and for Lidl and K-stores tell the user to check the label. Tell the user which offers shaped the menu.",
 			annotations: { readOnlyHint: true, openWorldHint: true },
 			inputSchema: z.object({
 				onlyReduced: z
@@ -71,17 +104,7 @@ export function registerOffersTool(server: McpServer): void {
 				.filter(({ found }) => found.offers.length > 0)
 				.sort((a, b) => b.found.score - a.found.score);
 			const answer = {
-				shops: shops.map(({ name, status, error, offers }) => ({
-					name,
-					status,
-					...(error && { error }),
-					offers: Object.fromEntries(
-						[...new Set(offers.map((o) => o.category))].map((category) => [
-							category,
-							offers.filter((o) => o.category === category).map(offerLine),
-						]),
-					),
-				})),
+				shops: shops.map(shopSummary),
 				...(shops.some((shop) => shop.status === "loading") && {
 					note: "A shop is still being read: call again in half a minute.",
 				}),
