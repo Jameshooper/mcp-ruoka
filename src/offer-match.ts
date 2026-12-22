@@ -80,23 +80,46 @@ const words = (text: string): string[] =>
 		.map((word) => (word.split("-").at(-1) ?? "").replace(/(?<=[aäeiou])t$/, ""))
 		.filter(Boolean);
 
+// Every ingredient is compared with every offer, of which a K-Citymarket has a thousand
+const offerNames = new WeakMap<ShopOffer, { name: string; nameWords: string[] }>();
+function namesOf(offer: ShopOffer): { name: string; nameWords: string[] } {
+	const known = offerNames.get(offer);
+	if (known) return known;
+	const names = { name: normalise(offer.name), nameWords: words(offer.name) };
+	offerNames.set(offer, names);
+	return names;
+}
+
 function sameFood(wanted: string, word: string): boolean {
 	if (word === wanted) return true;
 	if (word.startsWith(wanted) && CUT.test(word.slice(wanted.length))) return true;
 	return word.endsWith(wanted) && VARIETY.test(word.slice(0, -wanted.length));
 }
 
-export function isOfferFor(finnish: readonly string[], offer: ShopOffer): boolean {
+type Term = { wanted: string[]; refused: string[] };
+const termsOf = (finnish: readonly string[]): Term[] =>
+	finnish
+		.map((term) => {
+			const asked = normalise(term);
+			return {
+				wanted: words(term).filter((word) => !FILLER.test(word)),
+				refused: PROCESSED.filter((mark) => !asked.includes(mark)),
+			};
+		})
+		.filter(({ wanted }) => wanted.length > 0);
+
+function matches(terms: readonly Term[], offer: ShopOffer): boolean {
 	if (offer.middleAisle || NOT_INGREDIENTS.has(offer.category)) return false;
-	const name = normalise(offer.name);
-	const nameWords = words(offer.name);
-	return finnish.some((term) => {
-		const wanted = words(term).filter((word) => !FILLER.test(word));
-		if (wanted.length === 0) return false;
-		const asked = normalise(term);
-		if (PROCESSED.some((mark) => name.includes(mark) && !asked.includes(mark))) return false;
-		return wanted.every((want) => nameWords.some((word) => sameFood(want, word)));
-	});
+	const { name, nameWords } = namesOf(offer);
+	return terms.some(
+		({ wanted, refused }) =>
+			wanted.every((want) => nameWords.some((word) => sameFood(want, word))) &&
+			!refused.some((mark) => name.includes(mark)),
+	);
+}
+
+export function isOfferFor(finnish: readonly string[], offer: ShopOffer): boolean {
+	return matches(termsOf(finnish), offer);
 }
 
 const GRAMS: Record<NonNullable<Ingredient["quantity"]>["unit"], number> = {
@@ -113,10 +136,11 @@ export function matchRecipe(recipe: MatchableRecipe, shops: readonly ShopOffers[
 	let score = 0;
 	for (const { english, finnish, pantry, quantity } of recipe.ingredients) {
 		if (pantry) continue;
+		const terms = termsOf(finnish);
 		let best = 0;
 		for (const { shop, name, offers: onOffer } of shops) {
 			const top = onOffer
-				.filter((offer) => offer.savingPercent && isOfferFor(finnish, offer))
+				.filter((offer) => offer.savingPercent && matches(terms, offer))
 				.reduce<ShopOffer | null>(
 					(a, b) => ((b.savingPercent ?? 0) > (a?.savingPercent ?? 0) ? b : a),
 					null,

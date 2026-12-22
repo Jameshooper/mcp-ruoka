@@ -364,6 +364,7 @@ a.btn.primary { background: var(--accent); color: #fff; }
 .offer .price { text-align: right; }
 .offer .was { display: block; font-size: 14px; font-weight: 400; color: var(--label2); }
 .offer-group { background: var(--surface); box-shadow: var(--shadow); border-radius: 22px; margin-bottom: 14px; overflow: hidden; }
+.offer-more { display: block; width: 100%; min-height: 44px; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 .offer-head { font-size: 18px; font-weight: 650; margin: 18px 4px 8px; }
 .claude-row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 14px 0 4px; }
 
@@ -1538,6 +1539,9 @@ async function addPhotos() {
 
 let offerShops = [];
 let offerTimer = null;
+// A K-Citymarket has about a thousand offers, too many rows for a phone at once
+const OFFER_ROWS = 20;
+const openOfferGroups = new Set();
 
 const shortDate = (iso) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`;
 
@@ -1600,14 +1604,20 @@ function renderOffers() {
     ...failed.map((s) => el("div", {}, `${s.name} could not be read (${s.error}).${s.offers.length ? " Showing the last list." : ""} It is tried again when you open this tab in a few minutes.`)),
   );
 
-  const group = (rows) => el("div", { class: "offer-group" }, rows.map(offerRow));
+  const group = (rows, name) => {
+    const open = openOfferGroups.has(name) || rows.length <= OFFER_ROWS + 5;
+    return el("div", { class: "offer-group" },
+      rows.slice(0, open ? rows.length : OFFER_ROWS).map(offerRow),
+      open ? null : el("button", { type: "button", class: "offer-more", onclick: () => { openOfferGroups.add(name); renderOffers(); } }, `Show ${rows.length - OFFER_ROWS} more`),
+    );
+  };
   const nothing = loading.length || (failed.length && all.length === 0) ? [] : [el("div", { class: "empty" }, "No offers match.")];
   if (shown.length === 0) $("offer-list").replaceChildren(...nothing);
-  else if ($("offer-sort").value === "saving") $("offer-list").replaceChildren(group(shown));
+  else if ($("offer-sort").value === "saving") $("offer-list").replaceChildren(group(shown, ""));
   else {
     $("offer-list").replaceChildren(...[...new Set(shown.map((o) => o.category))].sort().flatMap((name) => [
       el("h2", { class: "offer-head" }, name),
-      group(shown.filter((o) => o.category === name)),
+      group(shown.filter((o) => o.category === name), name),
     ]));
   }
 }

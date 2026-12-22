@@ -690,6 +690,35 @@ browserTest(
 );
 
 browserTest(
+	"the Offers tab shows a long category in part until asked for the rest",
+	async () => {
+		const p = current();
+		const offers = Array.from({ length: 60 }, (_, n) => ({
+			id: String(n),
+			name: `Jogurtti ${n}`,
+			category: "Dairy and eggs",
+			price: 1,
+			perKg: false,
+			savingPercent: 60 - n,
+			needsCard: "Plussa",
+			url: null,
+		}));
+		await p.route("**/api/offers", (route) =>
+			route.fulfill({
+				json: { shops: [{ shop: "k", name: "K-Citymarket", status: "ready", offers }] },
+			}),
+		);
+		await p.click("#tab-offers");
+		await p.waitForSelector(".offer");
+		expect(await p.locator(".offer").count()).toBe(20);
+		expect(await p.textContent(".offer >> nth=0")).toContain("Plussa card");
+		await p.click("text=Show 40 more");
+		expect(await p.locator(".offer").count()).toBe(60);
+	},
+	TIMEOUT,
+);
+
+browserTest(
 	"the recipe list can show only what is on offer, the most worthwhile first",
 	async () => {
 		const p = current();

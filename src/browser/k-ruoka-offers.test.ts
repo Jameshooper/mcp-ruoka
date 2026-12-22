@@ -8,8 +8,13 @@ afterEach(() => {
 
 const period = { startDate: "2026-12-16T22:00:00.000Z", endDate: "2026-12-24T21:59:59.000Z" };
 
-function search(pricing: object, name = "Lohifilee 500 g") {
-	const product = { ean: "1", localizedName: { finnish: name }, mobilescan: { pricing } };
+function search(pricing: object, name = "Lohifilee 500 g", category = "Kala ja merenelävät") {
+	const product = {
+		ean: "1",
+		localizedName: { finnish: name },
+		mobilescan: { pricing },
+		category: { localizedName: { finnish: category } },
+	};
 	return parseSearchResponse({ result: [{ id: "1", product }] }, "lohi", "N158");
 }
 const normal = { price: 5, unitPrice: { value: 10, unit: "kg", contentSize: 0.5 } };
@@ -61,7 +66,14 @@ test("K-Ruoka: the store's offers are gathered from searches, once each and food
 		"N158",
 		async (query, _store, _limit, onlyDiscounted) => {
 			asked.push(onlyDiscounted === true);
-			if (query === "kala") return search({ normal, batch }, "Kissanruoka kala");
+			if (query === "kala") {
+				return search({ normal, batch }, "Matkalaukku", "Vapaa-aika ja urheilu");
+			}
+			// An ordinary price cut is not a Plussa offer
+			if (query === "maito") {
+				const discount = { price: 4, discountType: "STANDARD", ...period };
+				return search({ normal, discount }, "Maito 1 l", "Maito, juusto, munat ja rasvat");
+			}
 			return search(query === "lohi" ? { normal, batch } : { normal });
 		},
 		0,
