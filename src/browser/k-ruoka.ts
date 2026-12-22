@@ -370,6 +370,7 @@ const FOOD_CATEGORIES = new Map([
 	["Pakasteet", "Frozen"],
 	["Kuivat elintarvikkeet ja leivonta", "Dry goods"],
 	["Texmex ja maailman maut", "Dry goods"],
+	["Säilykkeet, keitot ja ateria-ainekset", "Dry goods"],
 	["Mausteet ja maustaminen", "Sauces and spices"],
 	["Öljyt, etikat ja salaattikastikkeet", "Sauces and spices"],
 	["Juomat", "Drinks"],
