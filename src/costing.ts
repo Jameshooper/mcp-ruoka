@@ -50,6 +50,7 @@ export function parseUnitPrice(
 			return { perBase: value * 1000, dimension: "volume" };
 		case "kpl":
 		case "kappale":
+		case "pce":
 		case "pcs":
 			return { perBase: value, dimension: "count" };
 		default:
@@ -86,7 +87,39 @@ export function describePack(dimension: Dimension, size: number): string {
 export type PricedProduct = Pick<
 	Product,
 	"price" | "unitPrice" | "offer" | "soldByWeight" | "pieceWeightKg"
->;
+> & { name?: string };
+
+// "8-pack", "12 kpl" and the "M10" of an egg box
+const PIECES_RE = /\b(\d{1,2})\s*-?\s*(?:kpl|pack|pk)\b|\bM(\d{1,2})\b/i;
+const STOCK_CUBE_RE = /liemi(?:kuutio|jauhe)/i;
+const HERB_RE =
+	/basilika|tilli|persilja|ruohosipuli|korianteri|minttu|timjami|rosmariini|rakuuna|salvia/i;
+// Rough kitchen figures: they price an amount, they do not weigh it
+const STOCK_CUBE_KG_PER_LITRE = 0.02;
+const HERB_POT_KG = 0.02;
+const CITRUS_JUICE_LITRES_PER_KG = 0.4;
+
+// How much of the wanted unit is in a pack sold by another one, or null when nobody could say
+function convertedSize(
+	product: PricedProduct,
+	own: { size: number; dimension: Dimension },
+	wanted: Dimension,
+): number | null {
+	const name = product.name ?? "";
+	if (wanted === "count") {
+		const pieces = PIECES_RE.exec(name);
+		return Number(pieces?.[1] ?? pieces?.[2]) || null;
+	}
+	if (own.dimension === "count") {
+		return wanted === "mass" && HERB_RE.test(name) ? own.size * HERB_POT_KG : null;
+	}
+	if (wanted === "volume" && STOCK_CUBE_RE.test(name)) return own.size / STOCK_CUBE_KG_PER_LITRE;
+	if (wanted === "volume" && product.pieceWeightKg) {
+		return /sitruuna|lime/i.test(name) ? own.size * CITRUS_JUICE_LITRES_PER_KG : null;
+	}
+	// Sauces, cream and the like weigh about a kilo a litre
+	return own.size;
+}
 
 // One pack in the unit the need is given in (kg, l or pieces), or null when they cannot be compared.
 // Pack size comes from price / unit price because product names carry it in inconsistent
@@ -103,7 +136,12 @@ export function packSizeBase(
 	}
 	// Loose produce is priced per piece at its average weight, so a need in pieces is a count of them
 	if (dimension === "count" && product.pieceWeightKg) return { size: 1, perBase: product.price };
-	return null;
+	const own = {
+		size: product.price / unitPrice.perBase,
+		dimension: unitPrice.dimension,
+	};
+	const size = convertedSize(product, own, dimension);
+	return size ? { size, perBase: product.price / size } : null;
 }
 
 function priceOfPacks(product: PricedProduct, price: number, packages: number): number {

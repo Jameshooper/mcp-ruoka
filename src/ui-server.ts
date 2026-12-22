@@ -34,6 +34,7 @@ import {
 	requestOpenWebRecipe,
 } from "./kindle/send.ts";
 import { logger } from "./logger.ts";
+import { suggestMenu } from "./menu-suggestion.ts";
 import { sendNotification } from "./notify.ts";
 import { recipesOnOffer } from "./offer-match.ts";
 import { currentOffers } from "./offers.ts";
@@ -44,8 +45,17 @@ import {
 	listPlans,
 	ratePlan,
 	setChecked,
+	setPlanProduct,
 } from "./plan-book.ts";
 import {
+	PlanRequestError,
+	planJob,
+	startMealPlan,
+	startPlanRefresh,
+	startShoppingList,
+} from "./plan-job.ts";
+import {
+	changeIngredients,
 	deleteRecipe,
 	findRecipe,
 	listRecipes,
@@ -66,6 +76,7 @@ import {
 	SousVideProteinSchema,
 } from "./sous-vide.ts";
 import { getStoreNames } from "./store-names.ts";
+import { findSwaps } from "./swaps.ts";
 import { IMPORT_TAG, webRecipeToInput } from "./web-import.ts";
 import { fetchWebRecipe, type WebFetch, WebRecipeError } from "./web-recipe.ts";
 
@@ -287,6 +298,113 @@ export async function handleUiRequest(req: Request): Promise<Response> {
 		if (error instanceof BadPathError) return json({ error: error.message }, 400);
 		throw error;
 	}
+}
+
+const ServingsSchema = z.number().int().positive().max(MAX_SCALED_SERVINGS);
+
+const ShoppingListBodySchema = z.object({
+	recipe: z.string().min(1).max(200),
+	servings: ServingsSchema,
+});
+
+const BudgetSchema = z.number().positive().max(10_000).optional();
+
+const MenuBodySchema = z.object({
+	days: z
+		.array(z.object({ recipe: z.string().max(200).nullable(), servings: ServingsSchema }))
+		.min(1)
+		.max(14),
+	avoid: z.array(z.string().max(200)).max(200).optional(),
+	budget: BudgetSchema,
+});
+
+const BuildPlanBodySchema = z.object({
+	name: z.string().trim().min(1).max(120),
+	budget: BudgetSchema,
+	meals: z
+		.array(
+			z.object({
+				name: z.string().min(1).max(120),
+				date: z.iso.date(),
+				recipe: z.string().min(1).max(200),
+				servings: ServingsSchema,
+			}),
+		)
+		.min(1)
+		.max(14),
+});
+
+const SwapBodySchema = z.object({
+	ingredient: z.string().min(1).max(300),
+	product: z.object({ id: z.string().min(1).max(64), name: z.string().min(1).max(300) }),
+	// Every recipe with the ingredient, not only this one
+	everywhere: z.boolean().optional(),
+});
+
+const BUSY = "Another shopping list is being made. Try again in a minute.";
+
+// Shopping lists, the plan builder and product changes; null when the path is none of these
+async function routePlanning(req: Request, url: URL): Promise<Response | null> {
+	const path = url.pathname;
+	if (path === "/api/plan-job" && req.method === "GET") return json({ job: planJob() });
+
+	if (path === "/api/products" && req.method === "GET") {
+		const query = url.searchParams.get("q")?.trim() ?? "";
+		if (query.length < 2 || query.length > 100) return json({ error: "Type a product name" }, 400);
+		return json({ products: await findSwaps(query) });
+	}
+
+	const swap = /^\/api\/(recipes|plans)\/([^/]+)\/product$/.exec(path);
+	const refresh = /^\/api\/plans\/([^/]+)\/refresh$/.exec(path);
+	const known = ["/api/shopping-list", "/api/plan-suggestion", "/api/plans"].includes(path);
+	if (req.method !== "POST" || !(known || swap || refresh)) return null;
+	// A JSON content type forces a CORS preflight, so other sites cannot send this blindly
+	if (!req.headers.get("content-type")?.includes("application/json")) {
+		return json({ error: "Expected JSON" }, 415);
+	}
+	const payload = await req.json().catch(() => null);
+	const invalid = () => json({ error: "Invalid request" }, 400);
+	const begun = (started: boolean) =>
+		started ? json({ started: true }, 202) : json({ error: BUSY }, 409);
+
+	if (path === "/api/shopping-list") {
+		const body = ShoppingListBodySchema.safeParse(payload);
+		return body.success
+			? begun(await startShoppingList(body.data.recipe, body.data.servings))
+			: invalid();
+	}
+	if (path === "/api/plan-suggestion") {
+		const body = MenuBodySchema.safeParse(payload);
+		if (!body.success) return invalid();
+		// The shopping is done at the main shop, so another shop's offers would not make it cheaper
+		const main = `s-kaupat:${process.env.RUOKA_DEFAULT_STORE_ID}`;
+		const shops = currentOffers().filter((s) => s.shop === main);
+		const menu = suggestMenu(body.data, await listRecipes(), await listPlans(), shops);
+		return json({ recipes: menu });
+	}
+	if (path === "/api/plans") {
+		const body = BuildPlanBodySchema.safeParse(payload);
+		if (!body.success) return invalid();
+		return begun(await startMealPlan(body.data.name, body.data.meals, body.data.budget));
+	}
+	if (refresh?.[1]) return begun(await startPlanRefresh(decodeSegment(refresh[1])));
+
+	const body = SwapBodySchema.safeParse(payload);
+	if (!body.success || !swap?.[2]) return invalid();
+	const { ingredient, product, everywhere } = body.data;
+	const id = decodeSegment(swap[2]);
+	if (swap[1] === "recipes") {
+		const recipes = everywhere ? undefined : [id];
+		const [change] = await changeIngredients([{ ingredient, recipes, product }]);
+		if (!change?.recipes.length) return json({ error: "Ingredient not found" }, 404);
+		return json({ recipes: change.recipes });
+	}
+	if (planJob()?.status === "running") return json({ error: BUSY }, 409);
+	const changed = await setPlanProduct(id, ingredient, product);
+	if (!changed) return json({ error: "Ingredient not found" }, 404);
+	const recipes = changed.plan.meals.flatMap((m) => m.recipe ?? []);
+	await changeIngredients(changed.names.map((name) => ({ ingredient: name, recipes, product })));
+	return begun(await startPlanRefresh(id));
 }
 
 const PricingRequestSchema = z.object({ scope: z.enum(PRICING_SCOPES) });
@@ -596,6 +714,14 @@ async function routeUiRequest(req: Request): Promise<Response> {
 	if (draftMatch?.[1] && req.method === "DELETE") {
 		const removed = await deleteDraft(decodeSegment(draftMatch[1]));
 		return removed ? json({ deleted: removed.id }) : json({ error: "Not in the inbox" }, 404);
+	}
+
+	try {
+		const planning = await routePlanning(req, url);
+		if (planning) return planning;
+	} catch (error) {
+		if (error instanceof PlanRequestError) return json({ error: error.message }, 400);
+		throw error;
 	}
 
 	if (path === "/api/plans" && req.method === "GET") {

@@ -28,6 +28,12 @@ export const IngredientSchema = z.object({
 		.describe(
 			"TOTAL amount needed for everyone being served (already scaled to the number of servings). Convert spoons and cups to g or ml. Prefer grams, and use the same unit for an ingredient in every meal. pcs also works for loose produce sold by the piece (2 onions, 1 whole garlic bulb, not cloves) and for items priced per piece. Enables costing.",
 		),
+	product: z
+		.object({ id: z.string().min(1).max(64), name: z.string().min(1).max(300) })
+		.optional()
+		.describe(
+			"The exact product the user picked in the app; keep it when saving an ingredient again. Used while the store sells it, otherwise the Finnish terms are",
+		),
 });
 
 export const AvoidBrandsSchema = z

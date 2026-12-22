@@ -613,6 +613,119 @@ browserTest(
 );
 
 browserTest(
+	"cook mode ticks off ingredients, shows one step at a time and runs its timers",
+	async () => {
+		const p = current();
+		const { saveRecipe } = await import("./recipe-book.ts");
+		await saveRecipe(
+			recipe("Pasta", {
+				steps: [
+					"Boil 200 g pasta for 8-10 minutes",
+					"Bake 1 hour 20 min at 180 °C, then rest ½ h",
+					"Serve",
+				],
+			}),
+		);
+		await p.reload();
+		await p.click("#grid .card:has-text('Pasta')");
+		await p.click("#detail-view button[aria-label='More servings']");
+		await p.click("#detail-view button:has-text('Start cooking')");
+		await p.waitForSelector("#cook-view :text('500 g rice')");
+		await p.check("#cook-view input[type=checkbox]");
+		await p.click("#cook-view button:has-text('Start')");
+		expect(await p.textContent("#cook-view .cook-step")).toContain("Boil 200 g pasta");
+		await p.click("#cook-view button:has-text('8-10 minutes')");
+		await p.waitForSelector("#timers .timer:has-text('Step 1')");
+		expect(await p.textContent("#timers .left")).toMatch(/^(8:00|7:5\d)$/);
+		await p.click("#cook-view button:has-text('Next')");
+		const times = await p.locator("#cook-view .cook-step + .row button").allTextContents();
+		expect(times).toEqual(["⏱️ 1 hour 20 min", "⏱️ ½ h"]);
+		await p.click("#cook-view button:has-text('Next')");
+		await p.click("#cook-view button:has-text('Finish')");
+		await p.waitForSelector("#detail-view:not(.hidden)");
+		// Still running after the cook has left the method
+		await p.click("#timers button:has-text('Stop')");
+		expect(await p.locator("#timers .timer").count()).toBe(0);
+	},
+	TIMEOUT,
+);
+
+browserTest(
+	"a week is planned by hand and by suggestion, then priced and opened",
+	async () => {
+		const p = current();
+		let sent: unknown;
+		await p.route("**/api/plans", (route) => {
+			if (route.request().method() !== "POST") return route.fallback();
+			sent = route.request().postDataJSON();
+			return route.fulfill({ status: 202, json: { started: true } });
+		});
+		await p.route("**/api/plan-job", (route) =>
+			route.fulfill({ json: { job: { status: "done", plan: "family-plan-4-12-nov" } } }),
+		);
+		await p.route("**/api/plan-suggestion", (route) => {
+			const { days } = z
+				.object({ days: z.array(z.object({ recipe: z.string().nullable() })) })
+				.parse(route.request().postDataJSON());
+			return route.fulfill({ json: { recipes: days.map((d) => d.recipe ?? "lohikeitto") } });
+		});
+		await p.click("#tab-plans");
+		await p.click("#plan-starter button:has-text('Plan a week')");
+		const save = "#builder-view button:has-text('Price and save')";
+		const day = (n: number) => p.locator("#builder-view .builder-day select").nth(n);
+		await day(0).selectOption("kanacurry");
+		await day(1).selectOption("-");
+		expect(await p.isDisabled(save)).toBe(true);
+		await p.fill("#builder-view input[aria-label='Budget in euros']", "120");
+		await p.click("#builder-view button:has-text('Suggest dinners')");
+		await p.waitForSelector(`${save}:not([disabled])`);
+		expect(await day(0).inputValue()).toBe("kanacurry");
+		expect(await day(2).inputValue()).toBe("lohikeitto");
+		await p.click(save);
+		await p.waitForSelector("#plan-detail-view:not(.hidden)");
+		const body = z
+			.object({
+				budget: z.number(),
+				meals: z.array(z.object({ recipe: z.string(), servings: z.number(), date: z.string() })),
+			})
+			.parse(sent);
+		expect(body.budget).toBe(120);
+		expect(body.meals).toHaveLength(8);
+		expect(body.meals[0]).toMatchObject({ recipe: "kanacurry", servings: 5 });
+		expect(body.meals[1]).toMatchObject({ recipe: "lohikeitto", servings: 8 });
+	},
+	TIMEOUT,
+);
+
+browserTest(
+	"another product is picked for an ingredient, never one with a flagged label",
+	async () => {
+		const p = current();
+		const product = { price: 7.5, unitPrice: "15,00 €/kg", imageUrl: null };
+		await p.route("**/api/products?*", (route) =>
+			route.fulfill({
+				json: {
+					products: [
+						{ ...product, id: "1", name: "Pähkinälohi", allergens: ["cashew"] },
+						{ ...product, id: "2", name: "Lohifilee 500 g", allergens: [] },
+					],
+				},
+			}),
+		);
+		await p.click("#grid .card:has-text('Lohikeitto')");
+		await p.click("#detail-view button[aria-label='Change product for salmon']");
+		await p.waitForSelector("#detail-view .swap li");
+		expect(await p.locator("#detail-view .swap li button").count()).toBe(1);
+		await p.click("#detail-view .swap li button");
+		await p.waitForSelector("#detail-view ul.ing :text('Lohifilee 500 g')");
+		expect(await apiJson("api/recipes/lohikeitto")).toMatchObject({
+			ingredients: [{ english: "salmon", product: { id: "2", name: "Lohifilee 500 g" } }],
+		});
+	},
+	TIMEOUT,
+);
+
+browserTest(
 	"the Prices box starts a pricing run and shows the new prices when it ends",
 	async () => {
 		const p = current();

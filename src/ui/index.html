@@ -321,7 +321,7 @@ button.btn, .detail button:not(.step), .navbar button, li button {
   transition: transform 0.15s, opacity 0.15s;
 }
 .detail button:not(.step):active, li button:active { transform: scale(0.96); }
-.detail button.primary { background: var(--accent); color: #fff; }
+.detail button.primary, button.btn.primary { background: var(--accent); color: #fff; }
 .detail button.danger { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
 .detail .stars button { padding: 2px; background: none; border-radius: 0; font-size: 30px; font-weight: 400; color: var(--label3); }
 .detail .stars button.on { color: var(--yellow); }
@@ -430,6 +430,34 @@ details summary { cursor: pointer; color: var(--accent); font-size: 15px; font-w
 details summary::-webkit-details-marker { display: none; }
 details summary::after { content: " ›"; }
 details[open] summary::after { content: " ⌄"; }
+
+ul.ing li.qtyrow .name { flex: 1; min-width: 0; }
+ul.ing li .change { margin: 0; padding: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 500; }
+.line .change { appearance: none; border: 0; background: none; padding: 4px 0; color: var(--accent); font-size: 13px; cursor: pointer; }
+.swap { padding: 14px 16px; background: var(--surface); box-shadow: var(--shadow); border-radius: 20px; margin: 10px 0; }
+.swap ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.swap li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--sep); }
+.swap li button { margin: 0; flex: none; }
+.swap .bad { color: var(--red); }
+.builder-day { padding: 12px 0; border-top: 1px solid var(--sep); }
+.builder-day strong { display: block; margin-bottom: 6px; }
+.builder-day select { width: 100%; max-width: none; }
+.builder-day .row { margin: 8px 0 0; }
+.builder input { appearance: none; border: 0; background: var(--fill); border-radius: 12px; padding: 10px 12px; max-width: 100%; }
+.cook-step { background: var(--surface); box-shadow: var(--shadow); border-radius: 24px; padding: 24px 22px; font-size: 24px; line-height: 1.4; min-height: 200px; }
+.cook-nav { display: flex; gap: 12px; margin: 16px 0; }
+.cook-nav button { flex: 1; min-height: 54px; font-size: 18px; }
+.cook-check label { display: flex; gap: 12px; align-items: center; width: 100%; }
+#timers { position: sticky; top: 8px; z-index: 6; display: grid; gap: 8px; }
+.timer { display: flex; align-items: center; gap: 12px; padding: 10px 16px; margin-bottom: 8px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
+.timer .left { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.timer .meta { flex: 1; min-width: 0; }
+.timer button { appearance: none; border: 0; border-radius: 999px; padding: 8px 16px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.timer.up button { color: var(--accent); background: #fff; }
+.detail button:disabled { opacity: 0.4; cursor: default; }
+.swap label.row { flex-wrap: nowrap; }
+.timer.up { background: var(--accent); color: #fff; }
+.timer.up .meta { color: #fff; }
 
 ol.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; background: var(--surface); box-shadow: var(--shadow); border-radius: 20px; overflow: hidden; }
 ul.ing ol.steps { background: transparent; border-radius: 0; margin-top: 6px; }
@@ -548,6 +576,7 @@ label.line .meta { font-size: 14px; }
 <body>
 <div class="orbs" aria-hidden="true"><span class="o1"></span><span class="o2"></span><span class="o3"></span><span class="o4"></span></div>
 <main>
+  <div id="timers" aria-live="polite"></div>
   <header class="largetitle">
     <div class="titlerow">
       <div><h1 id="title">Recipes</h1><p class="subtitle" id="subtitle"></p></div>
@@ -609,6 +638,8 @@ label.line .meta { font-size: 14px; }
     <div id="plan-empty" class="empty hidden"></div>
   </div>
   <div id="plan-detail-view" class="hidden"></div>
+  <div id="builder-view" class="hidden"></div>
+  <div id="cook-view" class="hidden"></div>
   <div id="offers-view" class="hidden">
     <div class="search">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
@@ -1188,8 +1219,7 @@ async function openSousVide() {
 }
 
 function cookLink(meal, known) {
-  const link = el("a", { class: "btn", href: claudeLink(mealCookPrompt(meal, known)), target: "_blank", rel: "noopener" }, "🍳 Cook with Claude");
-  return link;
+  return el("a", { class: "btn", href: claudeLink(mealCookPrompt(meal, known)), target: "_blank", rel: "noopener" }, "🍳 Cook with Claude");
 }
 
 // The family week runs from a Wednesday to the Thursday after (9 dinners): the first two days are
@@ -1247,7 +1277,8 @@ function planStarter() {
   return el("div", { class: "starter" },
     el("h2", {}, "Plan the week"),
     el("div", { class: "meta" }, `${week.range} · ${week.days.length} dinners · ${week.total} portions`),
-    claudeActions([{ label: "🗓️ Create family meal plan for this week", text: familyPlanPrompt, primary: true }]),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", onclick: openBuilder }, "🗓️ Plan a week")),
+    claudeActions([{ label: "✨ Plan it with Claude", text: familyPlanPrompt }]),
     el("div", { class: "meta" }, "Claude will ask for a budget and a theme first."),
   );
 }
@@ -1317,7 +1348,7 @@ function backButton(label, onclick) {
 }
 
 function show(viewId) {
-  for (const id of ["list-view", "detail-view", "plans-view", "plan-detail-view", "backup-view", "sousvide-view", "offers-view"]) {
+  for (const id of ["list-view", "detail-view", "plans-view", "plan-detail-view", "backup-view", "sousvide-view", "offers-view", "builder-view", "cook-view"]) {
     $(id).classList.toggle("hidden", id !== viewId);
   }
   const shown = $(viewId);
@@ -1330,7 +1361,7 @@ function show(viewId) {
   $("tab-sousvide").classList.toggle("active", tab === "sousvide");
   $("tab-offers").classList.toggle("active", tab === "offers");
   // The large title belongs to the list screens; detail screens use their own heading
-  document.querySelector(".largetitle").classList.toggle("hidden", viewId.endsWith("detail-view") || viewId === "backup-view");
+  document.querySelector(".largetitle").classList.toggle("hidden", viewId.endsWith("detail-view") || ["backup-view", "builder-view", "cook-view"].includes(viewId));
 }
 
 let recipeOffers = { shops: [], recipes: {} };
@@ -1720,6 +1751,360 @@ function stepper(input) {
   );
 }
 
+const postJson = (path, body) =>
+  api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+// Starts a shopping list, plan or refresh and opens the result, unless the cook has moved on
+async function runPlanJob(path, body, status) {
+  const here = () => status.isConnected && status.offsetParent !== null;
+  try {
+    status.textContent = "Checking the store…";
+    await postJson(path, body);
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const { job } = await api("api/plan-job");
+      if (job?.status === "running") continue;
+      if (job?.status !== "done") throw new Error(job?.error || "The app was restarted; try again");
+      plans = (await api("api/plans")).plans.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      if (here()) showPlan(job.plan);
+      return true;
+    }
+  } catch (error) {
+    status.textContent = `Could not do it: ${error.message}`;
+    return false;
+  }
+}
+
+// Lets the cook pick the store product for an ingredient; `others` is how many more recipes use it
+function openSwap(box, ingredient, term, others, choose) {
+  const query = el("input", { type: "search", value: term, "aria-label": "Search products in Finnish" });
+  const status = el("div", { class: "meta", role: "status" });
+  const list = el("ul");
+  const everywhere = el("input", { type: "checkbox", id: "swap-everywhere" });
+  const search = async () => {
+    status.textContent = "Searching…";
+    list.replaceChildren();
+    try {
+      const { products } = await api(`api/products?q=${encodeURIComponent(query.value.trim())}`);
+      status.textContent = products.length ? "" : "Nothing found. Try another Finnish word.";
+      list.replaceChildren(...products.map((p) => {
+        const flagged = p.allergens?.length > 0;
+        return el("li", {},
+          el("span", {}, p.name,
+            el("div", { class: "meta" }, [p.price === null ? "no price" : euro(p.price), p.unitPrice].filter(Boolean).join(" · ")),
+            flagged ? el("div", { class: "meta bad" }, `Label mentions ${p.allergens.join(", ")}`) : null,
+            p.allergens === null ? el("div", { class: "meta" }, "Allergens unknown: check the label") : null,
+          ),
+          flagged ? null : el("button", { type: "button", onclick: async () => {
+            status.textContent = "Saving…";
+            try {
+              await choose({ id: p.id, name: p.name }, everywhere.checked);
+            } catch (error) {
+              status.textContent = `Could not save: ${error.message}`;
+            }
+          } }, "Use this"),
+        );
+      }));
+    } catch (error) {
+      status.textContent = `Could not search: ${error.message}`;
+    }
+  };
+  box.replaceChildren(el("div", { class: "swap" },
+    el("strong", {}, `Product for ${ingredient}`),
+    el("form", { class: "row", onsubmit: (event) => { event.preventDefault(); search(); } }, query, el("button", { type: "submit", class: "btn" }, "Search")),
+    others ? el("label", { class: "row" }, everywhere, `Also in ${others} other ${others === 1 ? "recipe" : "recipes"} with this ingredient`) : null,
+    status,
+    list,
+    el("button", { type: "button", onclick: () => box.replaceChildren() }, "Cancel"),
+  ));
+  box.scrollIntoView({ block: "center" });
+  if (term) search();
+}
+
+// The week being planned, kept while the cook looks at recipes or offers
+let builder = null;
+
+function newBuilder() {
+  const week = familyWeek();
+  return {
+    name: week.planName,
+    budget: "",
+    // `picked` dinners were chosen by hand, so suggesting again leaves them alone
+    days: week.days.map((d) => ({ label: d.label, date: d.iso, servings: d.portions, recipe: null, picked: false, skip: false })),
+    shown: [],
+  };
+}
+
+function openBuilder() {
+  if (!builder || builder.days.at(-1).date < isoDate(new Date())) builder = newBuilder();
+  tab = "plans";
+  show("builder-view");
+  drawBuilder();
+  window.scrollTo(0, 0);
+}
+
+function drawBuilder(message = "") {
+  const status = el("span", { class: "meta", role: "status" }, message);
+  const byId = new Map(recipes.map((r) => [r.id, r]));
+  const active = builder.days.filter((d) => !d.skip);
+  const chosen = active.filter((d) => byId.has(d.recipe));
+  const summary = el("div", { class: "meta" });
+  const drawSummary = () => {
+    let total = 0;
+    let unpriced = 0;
+    for (const day of chosen) {
+      const cost = byId.get(day.recipe).estimatedCost;
+      if (cost) total += cost.perPortion * day.servings;
+      else unpriced++;
+    }
+    const count = (protein) => chosen.filter((d) => byId.get(d.recipe).protein === protein).length;
+    summary.textContent = [
+      `${chosen.length} of ${active.length} dinners chosen`,
+      `${count("white_meat")} white meat, ${count("red_meat")} red meat, ${count("fish")} fish, ${count("vegetarian")} vegetarian`,
+      chosen.length ? `food worth about ${euro(total)}${unpriced ? ` + ${unpriced} without a price` : ""}` : "",
+    ].filter(Boolean).join(" · ");
+  };
+
+  const suggest = async (open) => {
+    if (open.length === 0) return;
+    status.textContent = "Choosing…";
+    const known = active.map((d) => ({ recipe: open.includes(d) ? null : d.recipe, servings: d.servings }));
+    const budget = Number(builder.budget) || undefined;
+    try {
+      const { recipes: menu } = await postJson("api/plan-suggestion", { days: known, avoid: builder.shown.slice(-60), ...(budget && { budget }) });
+      active.forEach((day, i) => {
+        if (!open.includes(day)) return;
+        day.recipe = menu[i];
+        if (menu[i]) builder.shown.push(menu[i]);
+      });
+      drawBuilder(menu.includes(null) ? "Not enough dinner recipes with vegetables to fill every day." : "");
+    } catch (error) {
+      status.textContent = `Could not suggest dinners: ${error.message}`;
+    }
+  };
+
+  const groups = Object.entries(PROTEIN_LABEL).map(([protein, label]) => [label, sorted(recipes.filter((r) => (r.protein || "other") === protein), "name")]);
+  const dayRow = (day) => {
+    const select = el("select", { "aria-label": `Dinner for ${day.label}` },
+      el("option", { value: "" }, "Choose a dinner"),
+      el("option", { value: "-" }, "No dinner this day"),
+      groups.map(([label, list]) => el("optgroup", { label }, list.map((r) => el("option", { value: r.id }, r.name)))),
+    );
+    select.value = day.skip ? "-" : day.recipe || "";
+    select.addEventListener("change", () => {
+      day.skip = select.value === "-";
+      day.recipe = day.skip ? null : select.value || null;
+      day.picked = Boolean(day.recipe);
+      drawBuilder();
+    });
+    const recipe = byId.get(day.recipe);
+    const servings = el("input", { type: "number", min: "1", max: "100", value: String(day.servings), "aria-label": `Portions for ${day.label}` });
+    servings.addEventListener("input", () => {
+      day.servings = Math.min(100, Math.max(1, Math.round(Number(servings.value)) || 1));
+      drawSummary();
+    });
+    return el("div", { class: "builder-day" },
+      el("strong", {}, day.label),
+      select,
+      recipe ? el("div", { class: "meta" }, [recipe.protein ? PROTEIN_LABEL[recipe.protein] : null, timeText(recipe), recipe.estimatedCost ? `${euro(recipe.estimatedCost.perPortion)} a portion` : "no price yet", recipe.vegetables ? null : "no vegetables"].filter(Boolean).join(" · ")) : null,
+      day.skip ? null : el("div", { class: "row" }, stepper(servings),
+        el("button", { type: "button", onclick: () => { day.picked = false; suggest([day]); } }, recipe ? "🎲 Another" : "🎲 Suggest")),
+    );
+  };
+
+  const name = el("input", { type: "text", value: builder.name, maxlength: "120", "aria-label": "Plan name" });
+  name.addEventListener("input", () => { builder.name = name.value; });
+  const budget = el("input", { type: "number", min: "1", step: "1", inputmode: "decimal", placeholder: "No limit", value: builder.budget, "aria-label": "Budget in euros" });
+  budget.addEventListener("input", () => { builder.budget = budget.value; });
+  const free = active.filter((d) => !d.picked);
+  const complete = chosen.length === active.length && active.length > 0;
+
+  const save = async () => {
+    const title = builder.name.trim();
+    if (!title) {
+      status.textContent = "Give the plan a name first.";
+      return;
+    }
+    plans = (await api("api/plans").catch(() => ({ plans }))).plans;
+    if (plans.some((p) => p.name.toLowerCase() === title.toLowerCase()) && !confirm(`Replace the saved plan "${title}"?`)) return;
+    const limit = Number(builder.budget) || undefined;
+    const planned = builder;
+    const saved = await runPlanJob("api/plans", {
+      name: title,
+      ...(limit && { budget: limit }),
+      meals: active.map((d) => ({ name: `${d.label} dinner`, date: d.date, recipe: d.recipe, servings: d.servings })),
+    }, status);
+    if (saved && builder === planned) builder = null;
+  };
+
+  $("builder-view").replaceChildren(
+    backButton("Meal plans", closePlan),
+    el("div", { class: "detail builder" },
+      el("h2", {}, "Plan a week"),
+      el("div", { class: "starter" },
+        el("div", { class: "row" }, name),
+        el("label", { class: "row" }, "Budget €", budget),
+        el("div", { class: "row" },
+          free.length ? el("button", { type: "button", class: "btn", onclick: () => suggest(free) }, free.some((d) => d.recipe) ? "🎲 Suggest again" : "🎲 Suggest dinners") : null,
+        ),
+        el("div", { class: "meta" }, "Suggestions use your ratings, Prisma's offers and prices, with fish, white meat and at most two red meat dinners. Dinners you choose yourself stay."),
+        builder.days.map(dayRow),
+        summary,
+        el("div", { class: "row" },
+          el("button", { type: "button", class: "btn primary", ...(complete ? {} : { disabled: "" }), onclick: save }, "Price and save"),
+          status,
+        ),
+      ),
+    ),
+  );
+  drawSummary();
+}
+
+// Timers outlive the screen they were started on: the cook may look something up meanwhile
+let timers = [];
+let timerTick = null;
+let sound = null;
+
+// The times in a step, e.g. "bake 25-30 minutes" or "simmer for 1 hour 20 min"; a range starts at
+// its short end, when the food should first be looked at
+function stepTimes(text) {
+  const number = "(\\d+(?:[.,]\\d+)?|\\d+\\s*[½¼¾]|[½¼¾])";
+  const re = new RegExp(`${number}(?:\\s*(?:-|–|to)\\s*${number})?\\s*-?\\s*(hours?|hrs?|h|minutes?|mins?|min|seconds?|secs?|sec|s)\\b(?:\\s*(?:and\\s*)?(\\d+)\\s*(?:minutes?|mins?|min)\\b)?`, "gi");
+  const value = (raw) => {
+    const part = { "½": 0.5, "¼": 0.25, "¾": 0.75 }[raw.slice(-1)];
+    return part === undefined ? Number(raw.replace(",", ".")) : (Number(raw.slice(0, -1)) || 0) + part;
+  };
+  const found = [];
+  for (const [label, from, , unit, extra] of text.matchAll(re)) {
+    const size = /^h/i.test(unit) ? 3600 : /^m/i.test(unit) ? 60 : 1;
+    const seconds = Math.round(value(from) * size + (size === 3600 ? Number(extra || 0) * 60 : 0));
+    if (seconds >= 10 && seconds <= 24 * 3600 && !found.some((t) => t.seconds === seconds)) found.push({ label: label.trim(), seconds });
+  }
+  return found;
+}
+
+function clock(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = String(seconds % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+function beep() {
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+  if (!sound) return;
+  for (const at of [0, 0.35, 0.7]) {
+    const tone = sound.createOscillator();
+    const gain = sound.createGain();
+    gain.gain.value = 0.25;
+    tone.frequency.value = 880;
+    tone.connect(gain).connect(sound.destination);
+    tone.start(sound.currentTime + at);
+    tone.stop(sound.currentTime + at + 0.2);
+  }
+}
+
+function drawTimers() {
+  const now = Date.now();
+  $("timers").replaceChildren(...timers.map((timer) => {
+    const left = Math.max(0, Math.ceil((timer.endsAt - now) / 1000));
+    if (left === 0) {
+      // Repeats until stopped, like a kitchen timer
+      if (!timer.rungAt || now - timer.rungAt > 4000) {
+        timer.rungAt = now;
+        beep();
+      }
+    }
+    return el("div", { class: left === 0 ? "timer up" : "timer" },
+      el("span", { class: "left" }, left === 0 ? "Time's up" : clock(left)),
+      el("span", { class: "meta" }, timer.label),
+      el("button", { type: "button", "aria-label": `Stop timer: ${timer.label}`, onclick: () => {
+        timers = timers.filter((t) => t !== timer);
+        drawTimers();
+      } }, "Stop"),
+    );
+  }));
+  if (timers.length === 0) {
+    clearInterval(timerTick);
+    timerTick = null;
+  }
+}
+
+function startTimer(label, seconds) {
+  // A browser only lets a page make sound once it was tapped, so this is set up on the tap
+  try {
+    sound ??= new AudioContext();
+    sound.resume();
+  } catch {
+    sound = null;
+  }
+  timers.push({ label, endsAt: Date.now() + seconds * 1000 });
+  timerTick ??= setInterval(drawTimers, 500);
+  drawTimers();
+}
+
+let wakeLock = null;
+// Some phones and Home Assistant's own frame refuse this; the screen then sleeps as usual
+async function keepScreenOn() {
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+  } catch {
+    wakeLock = null;
+  }
+}
+
+// One step at a time. `factor` scales the ingredient list; the method's own amounts are as written.
+function openCook({ name, steps, factor, servings, ingredients, back }) {
+  const view = $("cook-view");
+  const leave = () => {
+    wakeLock?.release().catch(() => {});
+    wakeLock = null;
+    back();
+  };
+  const done = new Set();
+  let at = -1;
+  const draw = () => {
+    const step = steps[at];
+    const go = (delta) => () => {
+      at += delta;
+      draw();
+      window.scrollTo(0, 0);
+    };
+    view.replaceChildren(
+      backButton(name, leave),
+      el("div", { class: "detail" },
+        el("h2", {}, step === undefined ? "Get everything ready" : `Step ${at + 1} of ${steps.length}`),
+        step === undefined
+          ? el("div", {},
+              el("div", { class: "meta" }, `For ${servings}${factor === 1 ? "" : ". Amounts written in the method are for the original recipe"}`),
+              el("ul", { class: "ing cook-check" }, ingredients.map((i, n) => {
+                const box = el("input", { type: "checkbox" });
+                box.checked = done.has(n);
+                box.addEventListener("change", () => (box.checked ? done.add(n) : done.delete(n)));
+                return el("li", {}, el("label", {}, box, el("span", {}, [formatQuantity(i.quantity, factor), i.english].filter(Boolean).join(" "))));
+              })),
+            )
+          : el("div", {},
+              el("div", { class: "cook-step" }, step),
+              el("div", { class: "row" }, stepTimes(step).map(({ label, seconds }) =>
+                el("button", { type: "button", class: "btn", onclick: () => startTimer(`Step ${at + 1}: ${label}`, seconds) }, `⏱️ ${label}`))),
+            ),
+        el("div", { class: "cook-nav" },
+          at >= 0 ? el("button", { type: "button", onclick: go(-1) }, "Back") : null,
+          at < steps.length - 1
+            ? el("button", { type: "button", class: "primary", onclick: go(1) }, at < 0 ? "Start" : "Next")
+            : el("button", { type: "button", class: "primary", onclick: leave }, "Finish"),
+        ),
+        el("div", { class: "meta" }, "Timers ring while this page is open and the screen is on."),
+      ),
+    );
+  };
+  show("cook-view");
+  draw();
+  keepScreenOn();
+  window.scrollTo(0, 0);
+}
+
 // `from` is where the back button leads when the recipe was opened from somewhere other than the
 // recipe list, e.g. { label: plan.name, open: () => showPlan(plan.id) } for a meal on a plan
 function showDetail(id, from = null) {
@@ -1737,11 +2122,21 @@ function showDetail(id, from = null) {
     ingredients.replaceChildren(
       ...recipe.ingredients.map((i) =>
         el("li", { class: i.pantry ? "pantry qtyrow" : "qtyrow" },
-          el("span", { class: "name" }, i.pantry ? `${i.english} · pantry` : i.english),
+          el("span", { class: "name" }, i.pantry ? `${i.english} · pantry` : i.english,
+            i.product ? el("div", { class: "meta" }, i.product.name) : null),
           el("span", { class: "qty" }, formatQuantity(i.quantity, factor)),
+          config.defaultStore ? el("button", { type: "button", class: "change", "aria-label": `Change product for ${i.english}`, onclick: () => changeProduct(i) }, "Change") : null,
         ),
       ),
     );
+  };
+  const changeProduct = (i) => {
+    const others = recipes.filter((r) => r.id !== id && r.ingredients.some((x) => x.english.toLowerCase() === i.english.toLowerCase())).length;
+    openSwap(swapBox, i.english, i.finnish[0], others, async (product, everywhere) => {
+      await postJson(`api/recipes/${encodeURIComponent(id)}/product`, { ingredient: i.english, product, everywhere });
+      recipes = (await api("api/recipes")).recipes;
+      showDetail(id, from);
+    });
   };
   servings.addEventListener("input", drawIngredients);
   drawIngredients();
@@ -1749,6 +2144,8 @@ function showDetail(id, from = null) {
   const price = priceCard(recipe);
   servings.addEventListener("input", () => price?.update(Number(servings.value) || recipe.servings));
 
+  const listStatus = el("span", { class: "meta", role: "status" });
+  const swapBox = el("div");
   const review = el("textarea", { placeholder: "What worked, what to change" });
   review.value = recipe.review || "";
   const status = el("span", { class: "meta" });
@@ -1791,8 +2188,20 @@ function showDetail(id, from = null) {
         el("div", { class: "chips" }, badges(recipe)),
         el("div", { class: "row" }, stars, status),
       ),
+      el("div", { class: "row" },
+        recipe.steps.length ? el("button", { type: "button", class: "btn primary", onclick: () => openCook({
+          name: recipe.name,
+          steps: recipe.steps,
+          factor: (Number(servings.value) || recipe.servings) / recipe.servings,
+          servings: Number(servings.value) || recipe.servings,
+          ingredients: recipe.ingredients,
+          back: () => showDetail(id, from),
+        }) }, "👩‍🍳 Start cooking") : null,
+        config.defaultStore ? el("button", { type: "button", class: "btn", onclick: () => runPlanJob("api/shopping-list", { recipe: id, servings: Number(servings.value) || recipe.servings }, listStatus) }, "🛒 Shopping list") : null,
+        listStatus,
+      ),
       claudeActions([
-        { label: "🍳 Cook with Claude", text: () => recipeCookPrompt(recipe, Number(servings.value) || recipe.servings), primary: true },
+        { label: "🍳 Cook with Claude", text: () => recipeCookPrompt(recipe, Number(servings.value) || recipe.servings) },
         { label: "🛒 Shop with Claude", text: () => recipeShopPrompt(recipe, Number(servings.value) || recipe.servings) },
       ]),
       kindleButton(recipe, servings),
@@ -1800,7 +2209,7 @@ function showDetail(id, from = null) {
       macrosCard(recipe.nutrition),
       price ? price.node : null,
       el("div", { class: "row" }, el("span", { class: "meta" }, "Servings"), stepper(servings)),
-      el("h3", {}, "Ingredients"), ingredients,
+      el("h3", {}, "Ingredients"), swapBox, ingredients,
       recipe.steps.length ? el("h3", {}, "Method") : null,
       recipe.steps.length ? el("ol", { class: "steps" }, recipe.steps.map((s) => el("li", {}, s))) : null,
       recipe.notes ? el("h3", {}, "Notes") : null,
@@ -1840,11 +2249,11 @@ function planCard(plan) {
     el("div", { class: "card-body" },
       el("h2", {}, plan.name),
       staticStars(plan.rating),
-      el("div", { class: "meta" }, `${plan.meals.length} meals · ${date}`),
+      el("div", { class: "meta" }, plan.kind ? `Shopping list · ${plan.meals[0]?.servings} servings · ${date}` : `${plan.meals.length} meals · ${date}`),
       el("div", { class: "price-line" }, `To buy ${euro(plan.toBuy.total)}`),
       el("div", { class: "chips" },
         notPricedCount(plan) > 0 ? chip(`${notPricedCount(plan)} not priced`, "orange") : null,
-        plan.balance.balanced ? chip("Balanced", "green") : chip("Needs balance", "orange"),
+        plan.kind ? null : plan.balance.balanced ? chip("Balanced", "green") : chip("Needs balance", "orange"),
         plan.budget !== undefined
           ? plan.toBuy.total <= plan.budget ? chip("Within budget", "green") : chip("Over budget", "red")
           : null,
@@ -1858,7 +2267,7 @@ function renderPlans() {
   $("plan-grid").replaceChildren(...plans.map(planCard));
   const empty = $("plan-empty");
   empty.classList.toggle("hidden", plans.length > 0);
-  empty.textContent = "No meal plans saved yet. Ask Claude to plan a week and save it.";
+  empty.textContent = "No meal plans saved yet. Tap Plan a week to make one.";
   $("subtitle").textContent = `${plans.length} ${plans.length === 1 ? "plan" : "plans"}`;
 }
 
@@ -1881,14 +2290,15 @@ function groupByAisle(lines) {
   });
 }
 
-function notPricedSection(plan) {
+function notPricedSection(plan, changeProduct) {
   return el("div", { class: "warn" },
     el("strong", {}, "Not priced: not in the total above"),
     el("ul", { class: "ing" },
-      plan.missing.map((m) => el("li", {}, `${m.ingredient}: ${m.reason}`)),
+      plan.missing.map((m) => el("li", {}, `${m.ingredient}: ${m.reason}`,
+        changeProduct ? el("button", { type: "button", class: "change", "aria-label": `Find a product for ${m.ingredient}`, onclick: () => changeProduct(m.ingredient) }, "Find a product") : null)),
       plan.unquantified.map((u) => el("li", {}, `${u.ingredient} (${u.meal}): no quantity given`)),
     ),
-    el("div", { class: "meta" }, "Buy these separately or ask Claude for substitutes and to re-run the plan."),
+    el("div", { class: "meta" }, "Buy these separately, or ask Claude for a substitute."),
   );
 }
 
@@ -1934,6 +2344,18 @@ function showPlan(id) {
     offer.validUntil ? `until ${offer.validUntil}` : "",
   ].filter(Boolean).join(" · ");
 
+  // Products are looked up at the main shop, so only its plans can be changed here
+  const canSwap = config.defaultStore?.id === plan.store.storeId;
+  const jobStatus = el("span", { class: "meta", role: "status" });
+  const swapBox = el("div");
+  const changeProduct = (ingredient) => {
+    const term = plan.meals.flatMap((m) => m.ingredients || []).find((i) => i.english === ingredient)?.finnish[0] || "";
+    openSwap(swapBox, ingredient, term, 0, async (product) => {
+      swapBox.replaceChildren();
+      await runPlanJob(`api/plans/${encodeURIComponent(id)}/product`, { ingredient, product }, jobStatus);
+    });
+  };
+
   const lineRow = (line) => {
     const box = el("input", { type: "checkbox" });
     box.checked = checked.has(line.productId);
@@ -1943,6 +2365,10 @@ function showPlan(id) {
         line.soldByWeight ? `${line.packSize} ${line.product}` : `${line.packages} × ${line.product}`,
         el("div", { class: "meta" }, `${line.ingredient}: need ${line.needed}`),
         line.offer ? el("div", { class: "meta" }, offerText(line)) : "",
+        canSwap ? el("button", { type: "button", class: "change", "aria-label": `Change product for ${line.ingredient}`, onclick: (event) => {
+          event.preventDefault();
+          changeProduct(line.ingredient);
+        } }, "Change product") : null,
       ),
       el("span", { class: "price" }, euro(line.cost)),
     );
@@ -2038,21 +2464,26 @@ function showPlan(id) {
       el("div", { class: "hero tone-plan" },
         el("div", { class: "emoji" }, icon("calendar")),
         el("h2", {}, plan.name),
-        el("div", { class: "meta" }, `${storeLabel(plan.store.chain, plan.store.storeId, plan.store.name)} · saved ${new Date(plan.updatedAt).toLocaleDateString()}`),
+        el("div", { class: "meta" }, `${storeLabel(plan.store.chain, plan.store.storeId, plan.store.name)} · priced ${new Date(plan.pricedAt || plan.updatedAt).toLocaleDateString()}`),
         el("div", { class: "row" }, stars, ratingStatus),
       ),
-      claudeActions([{ label: "🛒 Shop with Claude", text: () => planShopPrompt(plan), primary: true }]),
-      whatsappButton(() => planMenuText(plan)),
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "btn primary", onclick: () => runPlanJob(`api/plans/${encodeURIComponent(id)}/refresh`, {}, jobStatus) }, "🔄 Refresh prices"),
+        jobStatus,
+      ),
+      claudeActions([{ label: "🛒 Shop with Claude", text: () => planShopPrompt(plan) }]),
+      plan.kind ? null : whatsappButton(() => planMenuText(plan)),
       el("div", { class: "tiles" },
         tile(euro(plan.toBuy.total), notPricedCount(plan) > 0 ? `To buy + ${notPricedCount(plan)} not priced` : "To buy", "cart", "tone-blue"),
         tile(euro(plan.pantry.total), "Pantry check", "pantry", "tone-orange"),
         avg ? tile(`${avg.kcalPerPortion} kcal`, `${avg.proteinPerPortionG} g protein per portion`, "flame", "tone-red") : null,
       ),
       budget,
-      plan.balance.balanced
+      plan.kind ? null : plan.balance.balanced
         ? el("div", { class: "pill ok" }, "Balanced week")
         : plan.balance.issues.map((issue) => el("div", { class: "pill bad" }, issue)),
-      notPricedCount(plan) > 0 ? notPricedSection(plan) : null,
+      notPricedCount(plan) > 0 ? notPricedSection(plan, canSwap ? changeProduct : null) : null,
+      swapBox,
       el("h3", {}, "Meals"),
       el("ul", { class: "ing" }, meals),
       el("div", { class: "sectionhead" }, el("h3", {}, "Shopping list"), progress),
@@ -2133,6 +2564,14 @@ function showPlanMeal(plan, index) {
           meal.vegetables ? chip("Vegetables", "green") : null,
         ),
       ),
+      meal.steps?.length ? el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", onclick: () => openCook({
+        name: meal.dish || meal.name,
+        steps: meal.steps,
+        factor: 1,
+        servings: meal.servings,
+        ingredients,
+        back: () => showPlanMeal(plan, index),
+      }) }, "👩‍🍳 Start cooking")) : null,
       el("div", { class: "claude-row" }, cookLink(meal, false)),
       el("h3", {}, "Ingredients"),
       ingredients.length
@@ -2396,6 +2835,8 @@ $("tab-plans").addEventListener("click", async () => {
 for (const id of ["search", "tag", "protein", "sort"]) $(id).addEventListener("input", renderList);
 // After "Add to app" Claude saves the recipe in another app; coming back shows it and clears the inbox
 document.addEventListener("visibilitychange", () => {
+  // The lock is dropped whenever the page is hidden
+  if (document.visibilityState === "visible" && !$("cook-view").classList.contains("hidden")) keepScreenOn();
   if (document.visibilityState === "visible" && tab === "recipes") load().catch(() => {});
 });
 // Other pages (Koti's dinner card) link straight to a recipe or to the meal plans with

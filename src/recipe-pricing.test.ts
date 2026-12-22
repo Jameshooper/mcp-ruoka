@@ -56,7 +56,7 @@ const nduja = {
 };
 
 beforeAll(() => {
-	tuning.retryPauseMs = 1;
+	tuning.retryPausesMs = [1, 1];
 	process.env.RUOKA_DEFAULT_STORE_ID = "613756972";
 	globalThis.fetch = Object.assign(
 		async (input: Request | URL | string) => {
@@ -143,7 +143,7 @@ test("a store that refuses lookups stops the run and saves no price", async () =
 	expect(await startPricing("all")).toBeNull();
 	const report = await finished();
 	expect(report.error).toContain("refusing");
-	expect(report.recipes).toHaveLength(3);
+	expect(report.recipes).toHaveLength(1);
 	expect((await listRecipes()).some((r) => r.estimatedCost)).toBe(false);
 });
 

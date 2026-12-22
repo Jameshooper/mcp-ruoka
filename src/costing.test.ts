@@ -54,6 +54,37 @@ test("loose produce can be priced and weighed by the piece, packs of unknown cou
 	expect(quantityAmount({ amount: 2, unit: "pcs" })).toBeNull();
 });
 
+test("packs sold by weight or piece are priced for the way a recipe counts them", () => {
+	const pack = (name: string, price: number, unitPrice: string, pieceWeightKg?: number) => ({
+		name,
+		price,
+		unitPrice,
+		...(pieceWeightKg && { pieceWeightKg }),
+	});
+	const eggs = pack("Kotimaista vapaan kanan munat M10 580g", 2.45, "4,22 €/kg");
+	expect(costProduct(eggs, { amount: 2, unit: "pcs" })).toMatchObject({
+		packages: 1,
+		usedCost: 0.49,
+	});
+	const wraps = pack("Tortilla Original Medium 8-pack", 1.45, "4,53 €/kg");
+	expect(costProduct(wraps, { amount: 10, unit: "pcs" })).toMatchObject({ packages: 2 });
+	// Twelve 10 g cubes make 6 l
+	const cubes = pack("Coop kanaliemikuutiot 120 g 12 kpl", 0.83, "6,92 €/kg");
+	expect(costProduct(cubes, { amount: 500, unit: "ml" })).toMatchObject({
+		packSize: "6 l",
+		usedCost: 0.07,
+	});
+	const basil = pack("Kotimaista basilika", 1.48, "1,48 €/pce");
+	expect(costProduct(basil, { amount: 30, unit: "g" })).toMatchObject({ packages: 2 });
+	expect(costProduct(basil, { amount: 1, unit: "pcs" })).toMatchObject({ basketCost: 1.48 });
+	const lemon = pack("Coop sitruuna", 0.5, "3,33 €/kg", 0.15);
+	expect(costProduct(lemon, { amount: 90, unit: "ml" })).toMatchObject({ packages: 2 });
+	const cream = pack("Crème fraîche 200g", 1.05, "5,25 €/kg");
+	expect(costProduct(cream, { amount: 100, unit: "ml" })).toMatchObject({ usedCost: 0.53 });
+	const cucumber = pack("Coop kurkku", 1, "1,00 €/pce");
+	expect(costProduct(cucumber, { amount: 100, unit: "g" }).status).toBe("unit_mismatch");
+});
+
 test("a bundle deal applies to full bundles only", () => {
 	const cost = (kg: number) => {
 		const result = costProduct(potato, { amount: kg, unit: "kg" });

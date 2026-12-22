@@ -209,6 +209,7 @@ export interface IngredientChange {
 	finnish?: string[] | undefined;
 	quantity?: Ingredient["quantity"];
 	pantry?: boolean | undefined;
+	product?: Ingredient["product"];
 }
 
 // A change that matches no recipe comes back with an empty list
@@ -225,16 +226,20 @@ export function changeIngredients(
 				if (!recipe.ingredients.some((i) => sameName(i.english, ingredient))) continue;
 				recipes[index] = {
 					...recipe,
-					ingredients: recipe.ingredients.map((i) =>
+					ingredients: recipe.ingredients.map(({ product, ...i }) =>
 						sameName(i.english, ingredient)
 							? {
 									...i,
+									// New search terms are for another product than the one picked before
+									...(change.product
+										? { product: change.product }
+										: product && !change.finnish && { product }),
 									...(change.english && { english: change.english }),
 									...(change.finnish && { finnish: change.finnish }),
 									...(change.quantity && { quantity: change.quantity }),
 									...(change.pantry !== undefined && { pantry: change.pantry }),
 								}
-							: i,
+							: { ...i, ...(product && { product }) },
 					),
 					updatedAt: now,
 				};
