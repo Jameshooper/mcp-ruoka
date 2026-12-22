@@ -1,0 +1,59 @@
+/* The shared look of the home apps: Koti, Heating, Car, Games and Recipes.
+ *
+ * Every app serves its own copy, so each works without the others. The copies are identical:
+ * change this file in the koti repo first, copy it to the others, and update the checksum in
+ * each repo's tests.
+ *
+ *   dark      on the element (or data-theme="dark" on a document): dark colours
+ *   embedded  on the element: shown inside Koti, which already draws the background and menu
+ *   --k-nav   height of Koti's bottom bar, set by Koti only; use var(--k-nav, 0px) */
+:host, :root {
+  --k-bg: #f3f4f7; --k-card: #ffffff; --k-ink: #121722; --k-muted: #5c6577; --k-line: #e3e6ec;
+  --k-soft: #eef0f4; --k-fill: rgba(92, 101, 119, .13); --k-green: #1f8a4c; --k-green-bg: #e2f4e8; --k-green-ink: #17663a;
+  --k-warn: #b8620a; --k-warn-bg: #fdeedd; --k-heat: #d14a1f; --k-heat-bg: #fde7dd; --k-price: #e07b39;
+  --k-cheap: #dff2e6; --k-school: #7a5ce6; --k-blue: #2c7bd6; --k-red: #c8372d; --k-red-bg: #fbe3e1;
+  --k-glass: rgba(255,255,255,.55); --k-glass-hi: rgba(255,255,255,.7); --k-edge: rgba(255,255,255,.7);
+  --k-spec: rgba(255,255,255,.95); --k-glass-shadow: 0 10px 30px rgba(30,40,70,.12), 0 2px 6px rgba(30,40,70,.06);
+  --k-orb: .5; --k-radius: 24px;
+  --k-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", Roboto, sans-serif;
+  --k-wash: radial-gradient(45vmax 45vmax at 8% 4%, #e2582a 0%, transparent 70%),
+    radial-gradient(40vmax 40vmax at 95% 20%, #7a5ce6 0%, transparent 70%),
+    radial-gradient(50vmax 50vmax at 30% 100%, #2c7bd6 0%, transparent 70%),
+    radial-gradient(35vmax 35vmax at 100% 95%, #1f8a4c 0%, transparent 70%);
+}
+:host([dark]), :root[data-theme="dark"] {
+  --k-bg: #0c1220; --k-card: #141c2d; --k-ink: #edf1f7; --k-muted: #a3afc4; --k-line: #24304a;
+  --k-soft: #1c2639; --k-fill: rgba(147, 160, 182, .2); --k-green: #2fa760; --k-green-bg: #12301f; --k-green-ink: #a6e2bf;
+  --k-warn: #ffc46b; --k-warn-bg: #3a2c12; --k-heat: #e8642c; --k-heat-bg: #2c1a12; --k-price: #ffb380;
+  --k-cheap: #17311f; --k-school: #a08af5; --k-blue: #4fa8e8; --k-red: #ff7a6e; --k-red-bg: #3a1a18;
+  --k-glass: rgba(24,34,56,.52); --k-glass-hi: rgba(255,255,255,.1); --k-edge: rgba(255,255,255,.14);
+  --k-spec: rgba(255,255,255,.26); --k-glass-shadow: 0 10px 30px rgba(0,0,0,.45); --k-orb: .55;
+}
+:host { display: block; min-height: 100vh; background: var(--k-bg); color: var(--k-ink);
+  font: 16px/1.45 var(--k-font); -webkit-font-smoothing: antialiased; letter-spacing: -0.01em;
+  -webkit-tap-highlight-color: transparent; }
+/* Soft colour behind everything, fixed so the glass has something to blur as you scroll */
+:host::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  opacity: var(--k-orb); background: var(--k-wash); }
+:host([embedded]) { background: none; min-height: 0; }
+:host([embedded])::before { display: none; }
+.k-glass { background: linear-gradient(160deg, var(--k-glass-hi), transparent 60%), var(--k-glass);
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--k-edge); border-radius: var(--k-radius);
+  box-shadow: var(--k-glass-shadow), inset 0 1.5px 1px var(--k-spec), inset 0 -1px 2px rgba(255,255,255,.08); }
+.k-title { margin: 2px 0 0; font-size: clamp(28px, 4vw, 44px); line-height: 1.06; letter-spacing: -0.025em; font-weight: 700; }
+.k-sub { font-size: 14px; color: var(--k-muted); }
+.k-switch { width: 52px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: var(--k-fill); position: relative;
+  cursor: pointer; flex: none; transition: background .2s; }
+.k-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .2s; }
+.k-switch[aria-checked="true"] { background: var(--k-green); }
+.k-switch[aria-checked="true"]::after { left: 23px; }
+.k-toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom) + var(--k-nav, 0px)); transform: translateX(-50%);
+  z-index: 9; max-width: 90vw; padding: 12px 18px; border-radius: 22px; font-size: 15px; font-weight: 500;
+  background: var(--k-card); color: var(--k-ink); border: 1px solid var(--k-line); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--k-blue); outline-offset: 2px; }
+@media (prefers-reduced-transparency: reduce) {
+  .k-glass { background: var(--k-card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

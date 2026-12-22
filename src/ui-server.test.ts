@@ -282,6 +282,17 @@ test("serves the app manifest and only the listed icons", async () => {
 	}
 });
 
+// home.css comes from the koti repo: change it there first, then here with its checksum
+test("serves the shared style, and it is the agreed copy", async () => {
+	const { handleUiRequest } = await import("./ui-server.ts");
+	const style = await handleUiRequest(new Request("http://x/home.css"));
+	expect(style.status).toBe(200);
+	expect(style.headers.get("content-type")).toContain("text/css");
+	expect(new Bun.CryptoHasher("sha256").update(await style.arrayBuffer()).digest("hex")).toBe(
+		"34938ac61c3ca35154151a8bdaf5f1ec7c86387cfbc06828973e93fff4cc8a4b",
+	);
+});
+
 test("the standalone listener only admits allowed Tailscale logins", async () => {
 	const { isAllowedTailnetUser } = await import("./ui-server.ts");
 	const allowed = ["james@example.com"];

@@ -174,7 +174,8 @@ test.skipIf(!browser)(
 				flagged: false,
 				handlers: [],
 				badLinks: [],
-				scripts: 1,
+				// the page's own two: the theme in the head and the app
+				scripts: 2,
 				iframes: 0,
 			});
 		};
