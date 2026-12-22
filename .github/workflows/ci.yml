@@ -22,5 +22,10 @@ jobs:
       - run: bun run typecheck
       # The script-injection test drives a real browser
       - run: bunx playwright install --with-deps chromium
+      # The photo cleaner is Python with OpenCV, at the version the app's image has
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install --only-binary :all: --require-hashes -r src/photos/requirements.txt
       - run: bun test
       - run: bun audit --audit-level=high

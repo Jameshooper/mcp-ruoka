@@ -2,7 +2,7 @@
 FROM oven/bun:1.4.4-debian
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git curl jq ca-certificates gnupg \
+ && apt-get install -y --no-install-recommends git curl jq ca-certificates gnupg python3 python3-venv \
  && rm -rf /var/lib/apt/lists/*
 # Docker caches a step by its command text, so without this the Tailscale layer would keep the
 # version from the first build forever: bumping "version" in config.yaml (BUILD_VERSION) forces a
@@ -28,6 +28,10 @@ ARG BUILD_VERSION=dev
 RUN echo "Building Ruoka MCP ${BUILD_VERSION} from ${RUOKA_REF}" \
  && git clone --depth 1 --branch "${RUOKA_REF}" https://github.com/Jameshooper/mcp-ruoka.git /app
 WORKDIR /app
+# The photo cleaner (src/photos) is Python with OpenCV, each package checked against its hash
+RUN python3 -m venv /opt/photos \
+ && /opt/photos/bin/pip install --no-cache-dir --only-binary :all: --require-hashes -r src/photos/requirements.txt
+ENV RUOKA_PYTHON=/opt/photos/bin/python
 RUN bun install --frozen-lockfile --production \
  && bunx playwright install --with-deps chromium
 

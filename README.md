@@ -62,7 +62,15 @@ The Kindle's routes are a contract with the plugin, which is only updated by han
 
 ### Recipes from photos
 
-**📷 Add from photo** on the Recipes tab takes up to four pictures of one recipe (a cookbook page, a card, a packet) with the phone's camera or from its library. The page redraws each one as a small JPEG before sending it, which also removes the place it was taken, and the app keeps them in the inbox (`draft-photos` in the data directory, not part of backups). The app cannot read pictures itself: **✨ Add to app** opens Claude, which looks at them with the `get_recipe_draft_photo` tool, translates the recipe, converts cups, ounces, sticks and °F to grams, millilitres and °C, adds Finnish search terms and saves it. The photos are deleted once the recipe is saved.
+**📷 Add from photo** on the Recipes tab takes up to four pictures of one recipe (a cookbook page, a card, a packet) with the phone's camera or from its library. The page redraws each one as a small JPEG before sending it, which also removes the place it was taken, and the app keeps them in the inbox (`draft-photos` in the data directory, not part of backups).
+
+Each photo is then cleaned like a scan: the page is found, straightened and cropped, and the paper made white. The inbox shows the result, with **↻ Turn** and **Show original** under each photo; Claude reads the version that is showing. The original stays until the recipe is saved. The cleaner is a copy of Kela helper's (`src/photos/scanner.py`, Python and OpenCV), run as a separate program with limits on time and memory. `RUOKA_PYTHON` names the Python to use, with `src/photos/requirements.txt` installed; without it photos are kept as they were taken.
+
+The app cannot read recipes from pictures itself: **✨ Add to app** opens Claude, which looks at them with the `get_recipe_draft_photo` tool, translates the recipe, converts cups, ounces, sticks and °F to grams, millilitres and °C, adds Finnish search terms and saves it. The photos are deleted once the recipe is saved.
+
+### Pictures of the dish
+
+A recipe saved from a website gets the site's own picture (schema.org `image`), and an Instagram post the post's picture when Instagram gives one. When a photographed page shows the dish, Claude marks where it is and the app cuts it from the original photo (`dishPhoto` of `save_recipe`). **More › Add picture** on a recipe adds, changes or removes one by hand. Pictures are redrawn at 1000 pixels or less, kept in `pictures/` in the data directory and included in backups. A picture that cannot be fetched is left out; the recipe is saved all the same.
 
 ### Shopping lists, week plans and cooking without Claude
 
@@ -84,7 +92,7 @@ Not covered: **K-Citymarket** and other K-Ruoka stores, whose offer fields are n
 
 The app also saves a zip of everything once a day to `backups/ruoka-daily-YYYY-MM-DD.zip` in the data folder (the last 7 are kept, nothing is written while there are no recipes or plans). They are listed under **Saved backups** on the same screen, each with a download button. These copies live on the same disk as the data, so download one now and then to keep it elsewhere.
 
-The download button in the panel's header opens **Backup & restore**. Export gives one zip (`manifest.json`, `recipes.json`, `plans.json`, `stores.json`): recipes with ratings and prices, meal plans with ticked items, and store names. Import checks the file first (a preview of what is new and what already exists), then applies it as *add only what is missing* (default), *add and update* (the file wins on a match) or *replace everything*. Nothing is applied unless every file in the zip is valid, and each import first saves a copy of the current data to `backups/` in the data folder (the last 5 are kept). The zip is read and written by `src/zip.ts`, with size limits against crafted archives. The same files can be fetched with `GET api/backup`.
+The download button in the panel's header opens **Backup & restore**. Export gives one zip (`manifest.json`, `recipes.json`, `plans.json`, `stores.json`, `pictures/`): recipes with ratings, prices and pictures, meal plans with ticked items, and store names. Import checks the file first (a preview of what is new and what already exists), then applies it as *add only what is missing* (default), *add and update* (the file wins on a match) or *replace everything*. Nothing is applied unless every file in the zip is valid, and each import first saves a copy of the current data to `backups/` in the data folder (the last 5 are kept). The zip is read and written by `src/zip.ts`, with size limits against crafted archives. The same files can be fetched with `GET api/backup`.
 
 ### Cook with Claude / Shop with Claude
 

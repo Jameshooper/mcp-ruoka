@@ -2,6 +2,7 @@ import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod/v4";
+import { isPicture, pictureId, readPicture } from "./pictures.ts";
 import { importPlans, listPlans, type MealPlan, parsePlanBook, previewPlans } from "./plan-book.ts";
 import {
 	type ImportCounts,
@@ -13,7 +14,7 @@ import {
 } from "./recipe-book.ts";
 import type { ImportMode } from "./schemas.ts";
 import { getStoreNames, importStoreNames, parseStoreNames } from "./store-names.ts";
-import { unzipFiles, ZipError, zipFiles } from "./zip.ts";
+import { unzipFiles, type ZipEntry, ZipError, zipFiles } from "./zip.ts";
 
 const KEEP_AUTO_BACKUPS = 5;
 const KEEP_DAILY_BACKUPS = 7;
@@ -24,6 +25,11 @@ const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 export class BackupError extends Error {}
 
 const ManifestSchema = z.object({ app: z.literal("ruoka"), exportedAt: z.string() });
+
+const PICTURE_ENTRY_RE = /^pictures\/([0-9a-f]{32})\.jpg$/;
+// Also the largest zip that can be sent in (ui-server.ts)
+export const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
+const UNZIP_LIMITS = { maxEntries: 2000, maxTotalBytes: MAX_BACKUP_BYTES };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -39,6 +45,12 @@ export async function buildBackup(now = new Date()): Promise<{
 }> {
 	const [recipes, plans, names] = await Promise.all([listRecipes(), listPlans(), getStoreNames()]);
 	const json = (value: unknown) => encoder.encode(JSON.stringify(value, null, 2));
+	const pictures: ZipEntry[] = [];
+	for (const id of new Set(recipes.flatMap((r) => r.picture ?? []))) {
+		const data = await readPicture(id);
+		// JPEGs do not get smaller by packing them again
+		if (data) pictures.push({ name: `pictures/${id}.jpg`, data, stored: true });
+	}
 	const bytes = zipFiles(
 		[
 			{
@@ -48,6 +60,7 @@ export async function buildBackup(now = new Date()): Promise<{
 			{ name: "recipes.json", data: json({ recipes }) },
 			{ name: "plans.json", data: json({ plans }) },
 			{ name: "stores.json", data: json({ names }) },
+			...pictures,
 		],
 		now,
 	);
@@ -59,6 +72,7 @@ interface ParsedBackup {
 	recipes?: Recipe[];
 	plans?: MealPlan[];
 	names?: Record<string, string>;
+	pictures: Map<string, Uint8Array>;
 }
 
 function describe(error: unknown): string {
@@ -73,12 +87,18 @@ function describe(error: unknown): string {
 export function parseBackup(bytes: Uint8Array): ParsedBackup {
 	let files: Map<string, Uint8Array>;
 	try {
-		files = unzipFiles(bytes);
+		files = unzipFiles(bytes, UNZIP_LIMITS);
 	} catch (error) {
 		throw new BackupError(error instanceof ZipError ? error.message : "This is not a zip file");
 	}
 
-	const parsed: ParsedBackup = { exportedAt: null };
+	const parsed: ParsedBackup = { exportedAt: null, pictures: new Map() };
+	for (const [name, data] of files) {
+		const id = PICTURE_ENTRY_RE.exec(name)?.[1];
+		if (!id) continue;
+		if (!isPicture(data) || pictureId(data) !== id) throw new BackupError(`${name} is damaged`);
+		parsed.pictures.set(id, data);
+	}
 	const manifest = files.get("manifest.json");
 	if (manifest) {
 		try {
@@ -157,7 +177,9 @@ export async function applyBackup(
 ): Promise<ImportResult> {
 	const backup = parseBackup(bytes);
 	const safetyCopy = await saveAutoBackup(now);
-	const recipes = backup.recipes ? await importRecipes(backup.recipes, mode) : null;
+	const recipes = backup.recipes
+		? await importRecipes(backup.recipes, mode, backup.pictures)
+		: null;
 	const plans = backup.plans ? await importPlans(backup.plans, mode) : null;
 	if (backup.names) await importStoreNames(backup.names, mode);
 	return { recipes, plans, safetyCopy };

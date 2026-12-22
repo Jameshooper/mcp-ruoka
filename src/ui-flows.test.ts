@@ -598,16 +598,64 @@ browserTest(
 			buffer: Buffer.from(big, "base64"),
 		});
 		await p.waitForSelector("#inbox .photos img");
-		const size = await p.evaluate(`(async () => {
+		const size = () =>
+			p.evaluate(`(async () => {
 			const image = document.querySelector("#inbox .photos img");
 			await image.decode();
 			return [image.naturalWidth, image.naturalHeight];
 		})()`);
-		expect(size).toEqual([1350, 1800]);
+		expect(await size()).toEqual([1800, 2400]);
+		// Turning needs the cleaner (Python with OpenCV), which CI always has
+		if (process.env.CI || (await p.isVisible("#inbox button:has-text('Show original')"))) {
+			await p.click("#inbox button[aria-label='Turn photo 1']");
+			await p.waitForSelector("#inbox .photos img[src$='clean-1']");
+			expect(await size()).toEqual([2400, 1800]);
+			await p.click("#inbox button:has-text('Show original')");
+			await p.waitForSelector("#inbox .photos img[src$='original-1']");
+			expect(await p.isVisible("#inbox button:has-text('Clean up')")).toBe(true);
+		}
 		const message = await decodedHref("#inbox a.btn.primary");
 		expect(message).toContain("get_recipe_draft_photo");
 		expect(message).toContain("metric for Finland");
 		expect(await p.isVisible("#inbox a:has-text('Open post')")).toBe(false);
+	},
+	TIMEOUT,
+);
+
+browserTest(
+	"a picture is added to a recipe, shows in the list, and is removed again",
+	async () => {
+		const p = current();
+		const png = z.string().parse(
+			await p.evaluate(`(() => {
+				const canvas = document.createElement("canvas");
+				canvas.width = 1600;
+				canvas.height = 1200;
+				canvas.getContext("2d").fillRect(100, 100, 900, 900);
+				return canvas.toDataURL("image/png").split(",")[1];
+			})()`),
+		);
+		await p.click("#grid .card:has-text('Kanacurry')");
+		await p.click("#detail-view summary:has-text('More')");
+		await p.setInputFiles("#detail-view input[type=file]", {
+			name: "dish.png",
+			mimeType: "image/png",
+			buffer: Buffer.from(png, "base64"),
+		});
+		await p.waitForSelector("#detail-view img.dish");
+		const width =
+			"document.querySelector('#detail-view img.dish').decode().then(() => document.querySelector('#detail-view img.dish').naturalWidth)";
+		expect(z.number().parse(await p.evaluate(width))).toBe(1000);
+		await p.click("#detail-view .back");
+		expect(await p.locator("#grid .tile-icon img").count()).toBe(1);
+
+		await p.click("#grid .card:has-text('Kanacurry')");
+		await p.click("#detail-view summary:has-text('More')");
+		p.once("dialog", (dialog) => dialog.accept());
+		await p.click("#detail-view button:has-text('Remove picture')");
+		await p.waitForSelector("#detail-view img.dish", { state: "detached" });
+		const { findRecipe } = await import("./recipe-book.ts");
+		expect((await findRecipe("kanacurry"))?.picture).toBeUndefined();
 	},
 	TIMEOUT,
 );

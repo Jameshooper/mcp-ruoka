@@ -6,6 +6,7 @@ import {
 	backupFilePath,
 	buildBackup,
 	listBackupFiles,
+	MAX_BACKUP_BYTES,
 	previewBackup,
 } from "./backup.ts";
 import {
@@ -17,6 +18,8 @@ import {
 	MAX_PHOTOS,
 	PhotoError,
 	readDraftPhoto,
+	readDraftPicture,
+	setDraftPhotoView,
 } from "./draft-book.ts";
 import {
 	cookStatus,
@@ -38,6 +41,7 @@ import { suggestMenu } from "./menu-suggestion.ts";
 import { sendNotification } from "./notify.ts";
 import { recipesOnOffer } from "./offer-match.ts";
 import { currentOffers } from "./offers.ts";
+import { isPicture, MAX_PICTURE_BYTES, readPicture } from "./pictures.ts";
 import {
 	deletePlan,
 	findPlan,
@@ -63,6 +67,7 @@ import {
 	rateRecipe,
 	saveRecipe,
 	scaleRecipe,
+	setRecipePicture,
 } from "./recipe-book.ts";
 import { PRICING_SCOPES, pricingReport, startPricing } from "./recipe-pricing.ts";
 import { ImportModeSchema } from "./schemas.ts";
@@ -78,7 +83,7 @@ import {
 import { getStoreNames } from "./store-names.ts";
 import { findSwaps } from "./swaps.ts";
 import { IMPORT_TAG, webRecipeToInput } from "./web-import.ts";
-import { fetchWebRecipe, type WebFetch, WebRecipeError } from "./web-recipe.ts";
+import { fetchDishPicture, fetchWebRecipe, type WebFetch, WebRecipeError } from "./web-recipe.ts";
 
 // Replaced in tests so no real site is contacted
 let webFetch: WebFetch = fetch;
@@ -150,6 +155,15 @@ const PhotoBodySchema = z.object({
 		.max(MAX_PHOTOS),
 });
 
+const PhotoViewBodySchema = z.object({
+	clean: z.boolean(),
+	turn: z.number().int().min(0).max(3),
+});
+
+const PictureBodySchema = z.object({
+	picture: z.base64().max(Math.ceil(MAX_PICTURE_BYTES / 3) * 4),
+});
+
 const KindleUrlBodySchema = z.object({ url: z.string().min(1).max(2000) });
 
 const RatingBodySchema = z.object({
@@ -165,6 +179,12 @@ function shareReply(ok: boolean, message: string, extra: Record<string, unknown>
 
 function shareError(error: WebRecipeError): Response {
 	return shareReply(false, error.message, { status: error.status });
+}
+
+function jpeg(bytes: Uint8Array, cache: string): Response {
+	return new Response(bytes, {
+		headers: { "Content-Type": "image/jpeg", "Cache-Control": cache },
+	});
 }
 
 function json(body: unknown, status = 200): Response {
@@ -250,8 +270,6 @@ async function saveMealAsRecipe(
 	const updated = await linkMealRecipe(plan.id, mealIndex, recipe.id);
 	return json({ recipe, plan: updated });
 }
-
-const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
 
 // A zip content type forces a CORS preflight, so other sites cannot upload a file blindly
 async function handleBackupUpload(req: Request, apply: boolean, url: URL): Promise<Response> {
@@ -649,7 +667,10 @@ async function routeUiRequest(req: Request): Promise<Response> {
 			// A caption has no recipe data, so it waits in the inbox for Claude to turn into one
 			if (isInstagramLink(body.data.url)) {
 				const post = await fetchInstagramPost(body.data.url, webFetch);
-				const { draft, existed } = await addInstagramDraft(post);
+				const { draft, existed } = await addInstagramDraft(
+					post,
+					await fetchDishPicture(post.image, webFetch),
+				);
 				const message = existed
 					? `"${draft.title}" is already in Ruoka's inbox`
 					: `Saved "${draft.title}" to Ruoka's inbox. Open Ruoka and tap Add to app`;
@@ -660,14 +681,18 @@ async function routeUiRequest(req: Request): Promise<Response> {
 					exists: existed,
 				});
 			}
-			const input = webRecipeToInput(await fetchWebRecipe(body.data.url, webFetch));
+			const web = await fetchWebRecipe(body.data.url, webFetch);
+			const input = webRecipeToInput(web);
 			// A recipe of the same name may have been edited or rated here; never overwrite it
 			const existing = await findRecipe(input.name);
 			if (existing) {
 				const message = `"${existing.name}" is already in Ruoka`;
 				return shareReply(false, message, { exists: true, id: existing.id });
 			}
-			const { recipe } = await saveRecipe(input);
+			const { recipe } = await saveRecipe(
+				input,
+				(await fetchDishPicture(web.image, webFetch)) ?? undefined,
+			);
 			logger.info({ recipe: recipe.id, tag: IMPORT_TAG }, "Recipe imported from the web");
 			return json({
 				ok: true,
@@ -711,10 +736,38 @@ async function routeUiRequest(req: Request): Promise<Response> {
 	const photoMatch = /^\/api\/drafts\/([^/]+)\/photos\/(\d+)$/.exec(path);
 	if (photoMatch?.[1] && req.method === "GET") {
 		const bytes = await readDraftPhoto(decodeSegment(photoMatch[1]), Number(photoMatch[2]));
-		if (!bytes) return json({ error: "Photo not found" }, 404);
-		return new Response(bytes, {
-			headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" },
-		});
+		// The page asks with the view in the address, so a turned photo is not taken from the cache
+		return bytes ? jpeg(bytes, "private, max-age=86400") : json({ error: "Photo not found" }, 404);
+	}
+	if (photoMatch?.[1] && req.method === "PUT") {
+		if (!req.headers.get("content-type")?.includes("application/json")) {
+			return json({ error: "Expected JSON" }, 415);
+		}
+		const body = PhotoViewBodySchema.safeParse(await req.json().catch(() => null));
+		if (!body.success) return json({ error: "Invalid request" }, 400);
+		try {
+			const id = decodeSegment(photoMatch[1]);
+			const draft = await setDraftPhotoView(id, Number(photoMatch[2]), body.data);
+			return draft ? json({ draft }) : json({ error: "Photo not found" }, 404);
+		} catch (error) {
+			if (error instanceof PhotoError) return json({ error: error.message }, 502);
+			throw error;
+		}
+	}
+	const draftPictureMatch = /^\/api\/drafts\/([^/]+)\/picture$/.exec(path);
+	if (draftPictureMatch?.[1] && req.method === "GET") {
+		const bytes = await readDraftPicture(decodeSegment(draftPictureMatch[1]));
+		return bytes
+			? jpeg(bytes, "private, max-age=86400")
+			: json({ error: "Picture not found" }, 404);
+	}
+	const pictureMatch = /^\/api\/pictures\/([^/]+)$/.exec(path);
+	if (pictureMatch?.[1] && req.method === "GET") {
+		const bytes = await readPicture(decodeSegment(pictureMatch[1]));
+		// Named after its contents, so it can never change
+		return bytes
+			? jpeg(bytes, "private, max-age=31536000, immutable")
+			: json({ error: "Picture not found" }, 404);
 	}
 	const draftMatch = /^\/api\/drafts\/([^/]+)$/.exec(path);
 	if (draftMatch?.[1] && req.method === "DELETE") {
@@ -776,6 +829,22 @@ async function routeUiRequest(req: Request): Promise<Response> {
 			return updated ? json(updated) : json({ error: "Plan not found" }, 404);
 		}
 		return json({ error: "Method not allowed" }, 405);
+	}
+
+	const recipePicture = /^\/api\/recipes\/([^/]+)\/picture$/.exec(path);
+	if (recipePicture?.[1] && (req.method === "PUT" || req.method === "DELETE")) {
+		let picture: Uint8Array | null = null;
+		if (req.method === "PUT") {
+			if (!req.headers.get("content-type")?.includes("application/json")) {
+				return json({ error: "Expected JSON" }, 415);
+			}
+			const body = PictureBodySchema.safeParse(await req.json().catch(() => null));
+			if (!body.success) return json({ error: "Send one JPEG picture, up to 1 MB" }, 400);
+			picture = new Uint8Array(Buffer.from(body.data.picture, "base64"));
+			if (!isPicture(picture)) return json({ error: "Only JPEG pictures can be added" }, 400);
+		}
+		const updated = await setRecipePicture(decodeSegment(recipePicture[1]), picture);
+		return updated ? json(updated) : json({ error: "Recipe not found" }, 404);
 	}
 
 	const match = /^\/api\/recipes\/([^/]+)(\/rating)?$/.exec(path);

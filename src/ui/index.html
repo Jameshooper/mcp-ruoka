@@ -395,8 +395,16 @@ a.btn.primary { background: var(--accent); color: #fff; }
 .inbox-item .claude-row { margin-top: 10px; }
 .inbox-item .row { display: flex; gap: 14px; align-items: center; margin-top: 2px; }
 .inbox-item a.linkbtn { display: inline-block; }
-.photos { display: flex; gap: 8px; margin-top: 10px; }
-.photos img { width: 72px; height: 96px; object-fit: cover; border-radius: 10px; background: var(--fill); }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 10px; }
+.photos figure { margin: 0; }
+.photos img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 12px; background: var(--fill); }
+.photos figure[aria-busy="true"] img { opacity: 0.4; }
+.photos .row { justify-content: space-between; gap: 4px; }
+.inbox-item .post-picture { display: block; max-width: 100%; max-height: 260px; border-radius: 14px; margin-top: 10px; }
+.tile-icon.pic { overflow: hidden; background: var(--fill); }
+.tile-icon.pic img { width: 100%; height: 100%; object-fit: cover; }
+#grid .tile-icon.pic { width: 76px; height: 76px; }
+.dish { display: block; width: 100%; max-height: 380px; object-fit: cover; border-radius: 26px; margin-bottom: 12px; background: var(--fill); box-shadow: var(--shadow); }
 .photo-add { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 14px; }
 #list-view .filters, #offers-view .filters { grid-template-columns: 1fr 1fr; }
 .filters select, .actions .btn:not(.primary), .photo-add .btn { background-color: var(--surface); box-shadow: var(--shadow); }
@@ -1398,6 +1406,49 @@ function badges(recipe, withSource = true) {
   return items;
 }
 
+const pictureUrl = (recipe) => `api/pictures/${recipe.picture}`;
+
+// The dish itself when there is a picture of it, otherwise the icon for its kind
+function recipeTile(recipe) {
+  const tile = el("div", { class: recipe.picture ? "tile-icon pic" : "tile-icon" });
+  const plain = () => { tile.className = "tile-icon"; tile.replaceChildren(iconOf(recipe)); };
+  if (recipe.picture) tile.append(el("img", { src: pictureUrl(recipe), alt: "", loading: "lazy", onerror: plain }));
+  else plain();
+  return tile;
+}
+
+function pictureActions(recipe, done) {
+  const status = el("span", { class: "meta", role: "status" });
+  const url = `api/recipes/${encodeURIComponent(recipe.id)}/picture`;
+  const save = async (work, options) => {
+    status.textContent = work;
+    try {
+      const updated = await api(url, await options());
+      recipes = recipes.map((r) => (r.id === recipe.id ? updated : r));
+      done();
+    } catch (error) {
+      status.textContent = `Could not change the picture: ${error.message}`;
+    }
+  };
+  const input = el("input", { type: "file", accept: "image/*", class: "hidden", "aria-label": "Picture of the dish", onchange: () => {
+    const [file] = input.files;
+    input.value = "";
+    if (!file) return;
+    save("Saving…", async () => ({
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ picture: await shrinkPhoto(file, [1000]) }),
+    }));
+  } });
+  return el("div", { class: "row" },
+    el("button", { type: "button", class: "linkbtn", onclick: () => input.click() }, recipe.picture ? "🖼️ Change picture" : "🖼️ Add picture"),
+    recipe.picture ? el("button", { type: "button", class: "linkbtn", onclick: () => {
+      if (confirm("Remove the picture from this recipe?")) save("Removing…", async () => ({ method: "DELETE" }));
+    } }, "Remove picture") : null,
+    input, status,
+  );
+}
+
 // The less used actions, folded away so the dish itself starts on the first screen
 function moreActions(...items) {
   return el("details", { class: "more" }, el("summary", {}, "More"), items);
@@ -1492,7 +1543,7 @@ function renderList() {
   $("grid").replaceChildren(
     ...shown.map((r) =>
       el("div", { class: `card ${themeOf(r)}`, onclick: () => showDetail(r.id) },
-        el("div", { class: "tile-icon" }, iconOf(r)),
+        recipeTile(r),
         el("div", { class: "card-body" },
           el("h2", {}, r.name),
           r.rating ? staticStars(r.rating) : null,
@@ -1523,7 +1574,7 @@ function renderTags() {
 function draftPrompt(draft) {
   if (draft.photos) {
     return withNote(
-      `Add a recipe from my Ruoka inbox: photo draft "${draft.id}" (${draft.photos} ${draft.photos === 1 ? "photo" : "photos"} of one recipe).\n\nLook at every photo with get_recipe_draft_photo and follow its rules: translate the recipe to English and convert all amounts and temperatures to metric for Finland. Save it with save_recipe, passing fromDraft "${draft.id}" so it leaves the inbox: the dish name, servings, every ingredient with the total quantity in g, ml or pcs and Finnish base-form search terms, the method as numbered steps, prep and cook minutes, protein, vegetables and nutrition per portion. Then show me what you saved, with the original amount beside each converted one, and tell me anything you could not read or had to estimate. If there is no recipe in the photos, tell me instead of saving anything.`,
+      `Add a recipe from my Ruoka inbox: photo draft "${draft.id}" (${draft.photos} ${draft.photos === 1 ? "photo" : "photos"} of one recipe).\n\nLook at every photo with get_recipe_draft_photo and follow its rules (if a photo shows the finished dish, check the cut and pass it as dishPhoto, so the recipe gets its picture): translate the recipe to English and convert all amounts and temperatures to metric for Finland. Save it with save_recipe, passing fromDraft "${draft.id}" so it leaves the inbox: the dish name, servings, every ingredient with the total quantity in g, ml or pcs and Finnish base-form search terms, the method as numbered steps, prep and cook minutes, protein, vegetables and nutrition per portion. Then show me what you saved, with the original amount beside each converted one, and tell me anything you could not read or had to estimate. If there is no recipe in the photos, tell me instead of saving anything.`,
     );
   }
   const from = [draft.author ? `by @${draft.author}` : "", draft.source].filter(Boolean).join(", ");
@@ -1544,6 +1595,35 @@ async function removeDraft(draft) {
   renderInbox();
 }
 
+// One photographed page as Claude will read it, with the ways to put it right
+function draftPhoto(draft, n) {
+  const view = (draft.views || [])[n - 1] || { clean: false, turn: 0 };
+  const src = `api/drafts/${encodeURIComponent(draft.id)}/photos/${n}?v=${view.clean ? "clean" : "original"}-${view.turn}`;
+  const change = async (next) => {
+    figure.setAttribute("aria-busy", "true");
+    for (const button of figure.querySelectorAll("button")) button.disabled = true;
+    try {
+      const done = await api(`api/drafts/${encodeURIComponent(draft.id)}/photos/${n}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      drafts = drafts.map((d) => (d.id === draft.id ? done.draft : d));
+    } catch (error) {
+      alert(error.message);
+    }
+    renderInbox();
+  };
+  const figure = el("figure", {},
+    el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: `Photo ${n} of the recipe`, loading: "lazy" })),
+    el("div", { class: "row" },
+      el("button", { type: "button", class: "linkbtn", "aria-label": `Turn photo ${n}`, onclick: () => change({ clean: view.clean, turn: (view.turn + 1) % 4 }) }, "↻ Turn"),
+      el("button", { type: "button", class: "linkbtn", onclick: () => change({ clean: !view.clean, turn: view.turn }) }, view.clean ? "Show original" : "Clean up"),
+    ),
+  );
+  return figure;
+}
+
 // Instagram posts and photos carry no recipe data, so they wait here until Claude makes recipes of them
 function renderInbox() {
   const box = $("inbox");
@@ -1560,10 +1640,8 @@ function renderInbox() {
       return el("div", { class: "inbox-item" },
         el("h3", {}, draft.title),
         el("div", { class: "meta" }, [draft.author ? `@${draft.author}` : "", draft.photos ? "Photo" : "Instagram", new Date(draft.createdAt).toLocaleDateString()].filter(Boolean).join(" · ")),
-        draft.photos ? el("div", { class: "photos" }, Array.from({ length: draft.photos }, (_, n) => {
-          const src = `api/drafts/${encodeURIComponent(draft.id)}/photos/${n + 1}`;
-          return el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: `Photo ${n + 1} of the recipe`, loading: "lazy" }));
-        })) : null,
+        draft.photos ? el("div", { class: "photos" }, Array.from({ length: draft.photos }, (_, n) => draftPhoto(draft, n + 1))) : null,
+        draft.picture ? el("img", { class: "post-picture", src: `api/drafts/${encodeURIComponent(draft.id)}/picture`, alt: "The post's picture", loading: "lazy" }) : null,
         preview ? el("details", {}, el("summary", {}, "Caption"), el("p", { class: "caption" }, preview)) : null,
         claudeActions([{ label: "✨ Add to app", text: () => draftPrompt(draft), primary: true }]),
         el("div", { class: "row" },
@@ -1585,23 +1663,26 @@ const MAX_PHOTO_BYTES = 1000 * 1000;
 
 // Phone photos are several MB, sometimes in Apple's own format, and carry where they were taken.
 // Redrawing them makes a small JPEG that keeps the text readable and drops the rest.
-async function shrinkPhoto(file) {
+async function shrinkPhoto(file, sides = [2400, 1800]) {
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
     image.src = url;
     await image.decode().catch(() => { throw new Error(`${file.name || "That file"} could not be read as a picture`); });
-    const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(image.naturalWidth * scale);
-    canvas.height = Math.round(image.naturalHeight * scale);
-    const context = canvas.getContext("2d");
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    for (const quality of [0.82, 0.65, 0.45, 0.3]) {
-      const data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
-      if (data.length * 0.75 <= MAX_PHOTO_BYTES) return data;
+    for (const side of sides) {
+      const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(image.naturalWidth * scale);
+      canvas.height = Math.round(image.naturalHeight * scale);
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      // Sharp letters come before many pixels: only the smallest copy may be pressed this hard
+      for (const quality of side === sides.at(-1) ? [0.82, 0.65, 0.45, 0.3] : [0.82, 0.7]) {
+        const data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
+        if (data.length * 0.75 <= MAX_PHOTO_BYTES) return data;
+      }
     }
     throw new Error("The photo is too detailed to send; take it a little further away");
   } finally {
@@ -1621,12 +1702,12 @@ async function addPhotos() {
     return;
   }
   $("photo-open").disabled = true;
-  status.textContent = "Saving…";
+  status.textContent = "Cleaning up…";
   try {
     const photos = [];
     for (const file of files) photos.push(await shrinkPhoto(file));
     await api("api/drafts/photo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photos }) });
-    status.textContent = "Saved to the inbox. Tap Add to app to have Claude read it.";
+    status.textContent = "Saved to the inbox. Check that it reads well, then tap Add to app.";
     await loadDrafts();
     $("inbox").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
@@ -2241,8 +2322,9 @@ function showDetail(id, from = null) {
   view.replaceChildren(
     backButton(from ? from.label : "Recipes", close),
     el("div", { class: "detail" },
+      recipe.picture ? el("img", { class: "dish", src: pictureUrl(recipe), alt: `Picture of ${recipe.name}`, onerror: (event) => event.target.remove() }) : null,
       el("div", { class: `hero ${themeOf(recipe)}` },
-        el("div", { class: "emoji" }, iconOf(recipe)),
+        recipe.picture ? null : el("div", { class: "emoji" }, iconOf(recipe)),
         el("h2", {}, recipe.name),
         el("div", { class: "meta" }, [timeText(recipe), `${recipe.servings} servings`, `${recipe.ingredients.length} ${recipe.ingredients.length === 1 ? "ingredient" : "ingredients"}`].filter(Boolean).join(" · ")),
         timeDetail(recipe) ? el("div", { class: "meta" }, timeDetail(recipe)) : null,
@@ -2267,6 +2349,7 @@ function showDetail(id, from = null) {
           { label: "🛒 Shop with Claude", text: () => recipeShopPrompt(recipe, Number(servings.value) || recipe.servings) },
         ]),
         kindleButton(recipe, servings),
+        pictureActions(recipe, () => showDetail(id, from)),
       ),
       sousVideCard(recipe),
       el("div", { class: "sectionhead" }, el("h3", {}, "Ingredients"), stepper(servings)),
@@ -2726,7 +2809,7 @@ async function openBackup() {
     el("div", { class: "claude-row" },
       el("a", { class: "btn primary", href: "api/backup", download: "" }, "⬇ Export to zip"),
     ),
-    el("div", { class: "meta" }, "One zip with your recipes, meal plans (ratings and ticked items too) and store names."),
+    el("div", { class: "meta" }, "One zip with your recipes, meal plans (ratings and ticked items too), pictures and store names."),
   );
 
   const summary = el("div", { class: "meta" });

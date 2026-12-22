@@ -1,4 +1,6 @@
 import { isIP } from "node:net";
+import { logger } from "./logger.ts";
+import { processPhoto } from "./photo-tool.ts";
 
 // Reads a recipe from a web page by its schema.org Recipe data (JSON-LD), which nearly every recipe
 // site publishes for search engines. No scraping of page layouts: a page without that data is
@@ -17,6 +19,8 @@ export interface WebRecipe {
 	kcal?: number;
 	ingredients: string[];
 	steps: Array<{ section?: string; text: string }>;
+	// Address of the site's own picture of the dish
+	image?: string;
 }
 
 export class WebRecipeError extends Error {
@@ -29,6 +33,7 @@ export class WebRecipeError extends Error {
 }
 
 const MAX_PAGE_BYTES = 3 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_ITEMS = 200;
 
@@ -139,6 +144,26 @@ function steps(value: unknown, section?: string, out: WebRecipe["steps"] = []): 
 	return out;
 }
 
+// schema.org allows an address, an ImageObject, or a list of either (the same picture in several shapes)
+function imageOf(value: unknown, source: string, depth = 0): string | undefined {
+	if (depth > 3) return undefined;
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const found = imageOf(item, source, depth + 1);
+			if (found) return found;
+		}
+		return undefined;
+	}
+	if (isRecord(value)) return imageOf(value.contentUrl ?? value.url, source, depth + 1);
+	if (typeof value !== "string" || !value.trim() || value.length > 2000) return undefined;
+	try {
+		const url = new URL(cleanText(value), source);
+		return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 function servingsOf(yieldText: string | undefined): number | undefined {
 	const n = yieldText ? Number(/\d+/.exec(yieldText)?.[0]) : Number.NaN;
 	return Number.isInteger(n) && n > 0 && n <= 100 ? n : undefined;
@@ -168,6 +193,7 @@ export function extractRecipe(html: string, source: string): WebRecipe | null {
 		const nutrition = isRecord(node.nutrition) ? text(node.nutrition.calories) : undefined;
 		const kcal = nutrition ? Number(/\d+(?:\.\d+)?/.exec(nutrition)?.[0]) : Number.NaN;
 		const description = text(node.description);
+		const image = imageOf(node.image, source);
 		return {
 			name,
 			source,
@@ -187,6 +213,7 @@ export function extractRecipe(html: string, source: string): WebRecipe | null {
 			...(Number.isFinite(kcal) && kcal > 0 && { kcal: Math.round(kcal) }),
 			ingredients,
 			steps: steps(node.recipeInstructions),
+			...(image && { image }),
 		};
 	}
 	return null;
@@ -245,22 +272,26 @@ export function checkUrl(raw: string): URL {
 	return url;
 }
 
-export async function readCapped(response: Response): Promise<string> {
+async function readBytes(response: Response, max: number): Promise<Uint8Array> {
 	const reader = response.body?.getReader();
-	if (!reader) return "";
+	if (!reader) return new Uint8Array();
 	const chunks: Uint8Array[] = [];
 	let size = 0;
 	for (;;) {
 		const { done, value } = await reader.read();
 		if (done) break;
 		size += value.byteLength;
-		if (size > MAX_PAGE_BYTES) {
+		if (size > max) {
 			await reader.cancel();
 			throw new WebRecipeError("That page is too large", 502);
 		}
 		chunks.push(value);
 	}
-	return new TextDecoder().decode(Buffer.concat(chunks));
+	return new Uint8Array(Buffer.concat(chunks));
+}
+
+export async function readCapped(response: Response): Promise<string> {
+	return new TextDecoder().decode(await readBytes(response, MAX_PAGE_BYTES));
 }
 
 export type WebFetch = (url: URL, init: RequestInit) => Promise<Response>;
@@ -304,40 +335,63 @@ export const loadWithBrowser: BrowserFetch = async (url) => {
 	}
 };
 
+// Redirects are followed by hand so each hop is checked like the first link
+async function fetchPublic(
+	raw: string,
+	fetchFn: WebFetch,
+	headers: Record<string, string>,
+): Promise<{ response: Response; url: URL }> {
+	let url = checkUrl(raw);
+	for (let hop = 1; ; hop++) {
+		const response = await fetchFn(url, {
+			redirect: "manual",
+			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+			headers,
+		}).catch(() => {
+			throw new WebRecipeError("Could not load that page", 502);
+		});
+		const location = response.headers.get("location");
+		if (hop >= 5 || response.status < 300 || response.status >= 400 || !location) {
+			return { response, url };
+		}
+		url = checkUrl(new URL(location, url).toString());
+	}
+}
+
+// A picture is a bonus: whatever goes wrong, the recipe is saved without one
+export async function fetchDishPicture(
+	raw: string | undefined,
+	fetchFn: WebFetch = fetch,
+): Promise<Uint8Array | null> {
+	if (!raw) return null;
+	try {
+		const { response } = await fetchPublic(raw, fetchFn, {
+			...PAGE_HEADERS,
+			Accept: "image/webp,image/jpeg,image/png",
+		});
+		if (!response.ok) throw new WebRecipeError(`HTTP ${response.status}`, 502);
+		return await processPhoto({ op: "picture" }, await readBytes(response, MAX_IMAGE_BYTES));
+	} catch (error) {
+		logger.warn({ err: error }, "Dish picture not fetched");
+		return null;
+	}
+}
+
 export async function fetchWebRecipe(
 	raw: string,
 	fetchFn: WebFetch = fetch,
 	browserFallback: BrowserFetch | null = loadWithBrowser,
 ): Promise<WebRecipe> {
-	let url = checkUrl(raw);
-	let response: Response | undefined;
-	// Redirects are followed by hand so each hop is checked like the first link
-	for (let hop = 0; hop < 5; hop++) {
-		try {
-			response = await fetchFn(url, {
-				redirect: "manual",
-				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-				headers: PAGE_HEADERS,
-			});
-		} catch {
-			throw new WebRecipeError("Could not load that page", 502);
-		}
-		const location = response.headers.get("location");
-		if (response.status >= 300 && response.status < 400 && location) {
-			url = checkUrl(new URL(location, url).toString());
-			continue;
-		}
-		break;
-	}
+	const { response, url } = await fetchPublic(raw, fetchFn, PAGE_HEADERS);
 	// Bot protection (K-Ruoka, Allrecipes) refuses plain requests; the app's browser gets through
-	if (response && BLOCKED_STATUSES.has(response.status) && browserFallback) {
+	if (BLOCKED_STATUSES.has(response.status) && browserFallback) {
 		const html = await browserFallback(url);
 		const recipe = html ? extractRecipe(html, url.toString()) : null;
 		if (recipe) return recipe;
 		if (html) throw new WebRecipeError("No recipe found on that page", 422);
 	}
-	if (!response?.ok) {
-		throw new WebRecipeError(`The site answered HTTP ${response?.status ?? "?"}`, 502);
+	if (!response.ok) {
+		throw new WebRecipeError(`The site answered HTTP ${response.status}`, 502);
 	}
 	const recipe = extractRecipe(await readCapped(response), url.toString());
 	if (!recipe) throw new WebRecipeError("No recipe found on that page", 422);
