@@ -452,6 +452,10 @@ ul.ing li .change { margin: 0; padding: 0; background: none; color: var(--accent
 .timer { display: flex; align-items: center; gap: 12px; padding: 10px 16px; margin-bottom: 8px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
 .timer .left { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .timer .meta { flex: 1; min-width: 0; }
+.timer button { appearance: none; border: 0; border-radius: 999px; padding: 8px 16px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.timer.up button { color: var(--accent); background: #fff; }
+.detail button:disabled { opacity: 0.4; cursor: default; }
+.swap label.row { flex-wrap: nowrap; }
 .timer.up { background: var(--accent); color: #fff; }
 .timer.up .meta { color: #fff; }
 
