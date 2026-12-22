@@ -54,6 +54,7 @@ import {
 	saveRecipe,
 	scaleRecipe,
 } from "./recipe-book.ts";
+import { PRICING_SCOPES, pricingReport, startPricing } from "./recipe-pricing.ts";
 import { ImportModeSchema } from "./schemas.ts";
 import {
 	estimateSousVide,
@@ -288,6 +289,8 @@ export async function handleUiRequest(req: Request): Promise<Response> {
 	}
 }
 
+const PricingRequestSchema = z.object({ scope: z.enum(PRICING_SCOPES) });
+
 async function routeUiRequest(req: Request): Promise<Response> {
 	const url = new URL(req.url);
 	const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -305,6 +308,18 @@ async function routeUiRequest(req: Request): Promise<Response> {
 
 	if (path === "/api/recipes" && req.method === "GET") {
 		return json({ recipes: await listRecipes() });
+	}
+
+	if (path === "/api/pricing" && req.method === "GET") {
+		return json(await pricingReport());
+	}
+
+	if (path === "/api/pricing" && req.method === "POST") {
+		const body = PricingRequestSchema.safeParse(await req.json().catch(() => null));
+		if (!body.success) return json({ error: "Invalid request" }, 400);
+		if (!process.env.RUOKA_DEFAULT_STORE_ID) return json({ error: "No default store is set" }, 409);
+		const started = await startPricing(body.data.scope);
+		return started ? json(started, 202) : json({ error: "Already running" }, 409);
 	}
 
 	if (req.method === "GET" && path === "/manifest.webmanifest") {

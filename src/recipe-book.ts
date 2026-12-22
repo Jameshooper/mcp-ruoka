@@ -3,8 +3,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod/v4";
 import {
+	type EstimatedCost,
 	EstimatedCostSchema,
 	type ImportMode,
+	type Ingredient,
 	IngredientSchema,
 	NutritionSchema,
 	ProteinSchema,
@@ -181,6 +183,67 @@ export function rateRecipe(
 		recipes[index] = updated;
 		await writeBook(recipes);
 		return updated;
+	});
+}
+
+// A new price does not count as an edit, and is dropped when the recipe changed while it was looked up
+export function setRecipePrice(
+	{ id, updatedAt }: Pick<Recipe, "id" | "updatedAt">,
+	estimatedCost: EstimatedCost,
+): Promise<boolean> {
+	return exclusive(async () => {
+		const recipes = await readBook();
+		const index = recipes.findIndex((r) => r.id === id && r.updatedAt === updatedAt);
+		const current = recipes[index];
+		if (!current) return false;
+		recipes[index] = { ...current, estimatedCost };
+		await writeBook(recipes);
+		return true;
+	});
+}
+
+export interface IngredientChange {
+	ingredient: string;
+	recipes?: string[] | undefined;
+	english?: string | undefined;
+	finnish?: string[] | undefined;
+	quantity?: Ingredient["quantity"];
+	pantry?: boolean | undefined;
+}
+
+// A change that matches no recipe comes back with an empty list
+export function changeIngredients(
+	changes: readonly IngredientChange[],
+): Promise<Array<{ ingredient: string; recipes: string[] }>> {
+	return exclusive(async () => {
+		const recipes = await readBook();
+		const now = new Date().toISOString();
+		const outcome = changes.map(({ ingredient, recipes: only, ...change }) => {
+			const changed: string[] = [];
+			for (const [index, recipe] of recipes.entries()) {
+				if (only && !only.includes(recipe.id)) continue;
+				if (!recipe.ingredients.some((i) => sameName(i.english, ingredient))) continue;
+				recipes[index] = {
+					...recipe,
+					ingredients: recipe.ingredients.map((i) =>
+						sameName(i.english, ingredient)
+							? {
+									...i,
+									...(change.english && { english: change.english }),
+									...(change.finnish && { finnish: change.finnish }),
+									...(change.quantity && { quantity: change.quantity }),
+									...(change.pantry !== undefined && { pantry: change.pantry }),
+								}
+							: i,
+					),
+					updatedAt: now,
+				};
+				changed.push(recipe.id);
+			}
+			return { ingredient, recipes: changed };
+		});
+		if (outcome.some((o) => o.recipes.length > 0)) await writeBook(recipes);
+		return outcome;
 	});
 }
 

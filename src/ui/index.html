@@ -593,6 +593,14 @@ label.line .meta { font-size: 14px; }
     </div>
     <div id="grid" class="grid"></div>
     <div id="empty" class="empty hidden"></div>
+    <div id="pricing" class="starter hidden">
+      <h2>Prices</h2>
+      <div class="meta" id="pricing-status" role="status"></div>
+      <div class="row">
+        <button type="button" class="btn" id="pricing-missing">Price them</button>
+        <button type="button" class="btn" id="pricing-all">Refresh all prices</button>
+      </div>
+    </div>
   </div>
   <div id="detail-view" class="hidden"></div>
   <div id="plans-view" class="hidden">
@@ -1264,7 +1272,7 @@ function priceCard(recipe) {
     update,
     node: el("div", { class: "pricecard" },
       el("div", { class: "icon" }, icon("euro")),
-      el("div", {}, big, sub, el("div", { class: "cap" }, "Prices change: this is what it cost when the recipe was created.")),
+      el("div", {}, big, sub, el("div", { class: "cap" }, "Prices change: this is what it cost on that day, offers included.")),
     ),
   };
 }
@@ -1636,12 +1644,61 @@ async function loadOffers() {
   if (offerShops.some((s) => s.status === "loading")) offerTimer = setTimeout(loadOffers, 2000);
 }
 
+let pricingTimer = null;
+let wasPricing = false;
+
+function renderPricing({ running, report }) {
+  const missing = recipes.filter((r) => !r.estimatedCost).length;
+  $("pricing").classList.toggle("hidden", recipes.length === 0 || !config.defaultStore);
+  $("pricing-missing").classList.toggle("hidden", missing === 0);
+  $("pricing-missing").disabled = $("pricing-all").disabled = running;
+  const problems = (report?.recipes || []).filter((r) => r.ingredients.some((i) => i.problem)).length;
+  $("pricing-status").textContent = running
+    ? `Pricing recipes: ${report.recipes.length} of ${report.total}. You can leave this page.`
+    : [
+        missing ? `${missing} of ${recipes.length} recipes have no price.` : "Every recipe has a price.",
+        report?.error ? `The last run stopped: ${report.error}` : "",
+        problems ? `In the last run, ${problems} ${problems === 1 ? "recipe" : "recipes"} had ingredients that could not be priced. Ask Claude to check them.` : "",
+      ].filter(Boolean).join(" ");
+}
+
+async function loadPricing() {
+  clearTimeout(pricingTimer);
+  try {
+    const state = await api("api/pricing");
+    renderPricing(state);
+    if (state.running) {
+      wasPricing = true;
+      pricingTimer = setTimeout(loadPricing, 3000);
+    } else if (wasPricing) {
+      wasPricing = false;
+      recipes = (await api("api/recipes")).recipes;
+      if (!$("list-view").classList.contains("hidden")) renderList();
+      renderPricing(state);
+    }
+  } catch (error) {
+    $("pricing-status").textContent = `Could not load the price status: ${error.message}`;
+  }
+}
+
+async function startPricing(scope) {
+  try {
+    await api("api/pricing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope }) });
+    wasPricing = true;
+  } catch (error) {
+    $("pricing-status").textContent = `Could not start: ${error.message}`;
+    return;
+  }
+  await loadPricing();
+}
+
 async function load() {
   config = await api("api/config").catch(() => config);
   storeNames = (await api("api/stores").catch(() => ({ names: {} }))).names;
   recipes = (await api("api/recipes")).recipes;
   renderTags();
   renderList();
+  loadPricing();
   await loadDrafts();
 }
 
@@ -2315,6 +2372,8 @@ $("backup-open").addEventListener("click", openBackup);
 
 $("tab-recipes").addEventListener("click", closeDetail);
 $("on-offer").addEventListener("input", filterByOffer);
+$("pricing-missing").addEventListener("click", () => startPricing("unpriced"));
+$("pricing-all").addEventListener("click", () => startPricing("all"));
 $("tab-sousvide").addEventListener("click", openSousVide);
 $("tab-offers").addEventListener("click", () => {
   tab = "offers";

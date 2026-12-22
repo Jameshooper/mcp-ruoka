@@ -14,7 +14,7 @@ import {
 } from "../costing.ts";
 import { logger } from "../logger.ts";
 import { type Macros, macrosFor, quantityAmount, roundMacros, sumMacros } from "../nutrition.ts";
-import { AvoidBrandsSchema, IngredientSchema } from "../schemas.ts";
+import { AvoidBrandsSchema, type EstimatedCost, IngredientSchema } from "../schemas.ts";
 import { resolveStoreName } from "../store-names.ts";
 import type { Product } from "../types.ts";
 import { pricingStoreNote } from "./default-store.ts";
@@ -287,6 +287,136 @@ function summarizeCosts(
 	};
 }
 
+// The meal's price when looked up, ready to be saved with the recipe: pro-rata over everything
+// (staples included), plus the whole packs to buy
+async function estimateCost(
+	cost: CostSummary | null,
+	pantryCost: CostSummary | null,
+	{
+		servings,
+		chain,
+		storeId,
+		storeName,
+	}: {
+		servings: number | undefined;
+		chain: "k-ruoka" | "s-kaupat";
+		storeId: string;
+		storeName: string | undefined;
+	},
+): Promise<EstimatedCost | null> {
+	if (!servings || !(cost || pantryCost)) return null;
+	const name = await resolveStoreName(chain, storeId, storeName);
+	const total = (cost?.topMatch.usedTotal ?? 0) + (pantryCost?.topMatch.usedTotal ?? 0);
+	return {
+		total: Math.round(total * 100) / 100,
+		perPortion: Math.round((total / servings) * 100) / 100,
+		...(cost && { basketTotal: cost.topMatch.basketTotal }),
+		chain,
+		storeId,
+		...(name && { storeName: name }),
+		pricedAt: new Date().toISOString(),
+		complete: (cost?.uncosted.length ?? 0) + (pantryCost?.uncosted.length ?? 0) === 0,
+	};
+}
+
+export interface PricedIngredient {
+	english: string;
+	finnish: string[];
+	term: string | null;
+	product: { id: string; name: string; price: number | null; unitPrice: string | null } | null;
+	allergens: "no_match" | "unknown" | null;
+	// Why it is not in the price; absent when it is
+	problem?:
+		| "not found"
+		| "avoided allergen"
+		| "no amount"
+		| "no comparable price"
+		| "lookup failed";
+}
+
+// A saved recipe's price at an S-Kaupat store. Unlike the tool, which shows the caller the best
+// term's candidates, this has nobody to ask, so a term whose products cannot be used is followed
+// by the ingredient's other terms.
+export async function priceIngredients(
+	ingredients: Array<z.infer<typeof IngredientSchema>>,
+	servings: number,
+	store: { id: string; name?: string | undefined },
+	avoid: { brands: readonly string[]; allergens: string[] },
+): Promise<{ cost: EstimatedCost | null; ingredients: PricedIngredient[] }> {
+	const priced = await mapPool(ingredients, 4, async (ingredient) => {
+		const { quantity } = ingredient;
+		let fallback: IngredientResult | null = null;
+		for (const term of ingredient.finnish) {
+			const result = await resolveIngredient(
+				{ ...ingredient, finnish: [term] },
+				"s-kaupat",
+				store.id,
+				3,
+				avoid.brands,
+			);
+			if (result.status === "error") return result;
+			await attachProductDetails(
+				[result],
+				store.id,
+				{ locationTopN: null, avoidTerms: avoid.allergens },
+				Date.now() + CALL_BUDGET_MS,
+			);
+			if (quantity) {
+				for (const product of result.products) product.costing = costProduct(product, quantity);
+			}
+			const safe = result.products.filter((p) => p.allergenCheck?.status !== "flagged");
+			if (quantity ? safe.some((p) => okCost(p)) : safe.length > 0) {
+				// The first safe product may lack a comparable price while the next one has it
+				result.products = quantity ? safe.filter((p) => okCost(p)) : safe;
+				return result;
+			}
+			if (!fallback || (fallback.products.length === 0 && result.products.length > 0)) {
+				fallback = result;
+			}
+		}
+		return fallback ?? resolveIngredient(ingredient, "s-kaupat", store.id, 3, avoid.brands);
+	});
+
+	const report = priced.map((result, i): PricedIngredient => {
+		const safe = result.products.filter((p) => p.allergenCheck?.status !== "flagged");
+		const chosen = safe[0];
+		const check = chosen?.allergenCheck?.status;
+		const problem =
+			result.status === "error"
+				? "lookup failed"
+				: result.products.length === 0
+					? "not found"
+					: !chosen
+						? "avoided allergen"
+						: !ingredients[i]?.quantity
+							? "no amount"
+							: okCost(chosen)
+								? undefined
+								: "no comparable price";
+		return {
+			english: result.english,
+			finnish: ingredients[i]?.finnish ?? [],
+			term: result.matchedTerm,
+			product: chosen
+				? {
+						id: chosen.id,
+						name: chosen.name,
+						price: chosen.price,
+						unitPrice: chosen.unitPrice,
+					}
+				: null,
+			allergens: chosen ? (check === "no_match" ? "no_match" : "unknown") : null,
+			...(problem && { problem }),
+		};
+	});
+	const cost = await estimateCost(
+		summarizeCosts(priced, ingredients, servings, false),
+		summarizeCosts(priced, ingredients, servings, true),
+		{ servings, chain: "s-kaupat", storeId: store.id, storeName: store.name },
+	);
+	return { cost, ingredients: report };
+}
+
 interface NutritionReport {
 	servings?: number;
 	total: Macros;
@@ -508,25 +638,12 @@ export function registerRecipeTool(server: McpServer): void {
 					: null;
 			const cost = summarizeCosts(results, ingredients, servings, false);
 			const pantryCost = summarizeCosts(results, ingredients, servings, true);
-			// The meal's price when looked up, ready to be saved with the recipe: pro-rata over
-			// everything (staples included), plus the whole packs to buy
-			const resolvedStoreName = await resolveStoreName(chain, storeId, storeName);
-			const estimatedCost =
-				servings && (cost || pantryCost)
-					? (() => {
-							const total = (cost?.topMatch.usedTotal ?? 0) + (pantryCost?.topMatch.usedTotal ?? 0);
-							return {
-								total: Math.round(total * 100) / 100,
-								perPortion: Math.round((total / servings) * 100) / 100,
-								...(cost && { basketTotal: cost.topMatch.basketTotal }),
-								chain,
-								storeId,
-								...(resolvedStoreName && { storeName: resolvedStoreName }),
-								pricedAt: new Date().toISOString(),
-								complete: (cost?.uncosted.length ?? 0) + (pantryCost?.uncosted.length ?? 0) === 0,
-							};
-						})()
-					: null;
+			const estimatedCost = await estimateCost(cost, pantryCost, {
+				servings,
+				chain,
+				storeId,
+				storeName,
+			});
 
 			const summary = {
 				chain,
