@@ -11,6 +11,7 @@ import { registerOffersTool } from "./offers.ts";
 import { registerPlanBookTools } from "./plan-book.ts";
 import { registerRecipeTool } from "./recipe.ts";
 import { registerRecipeBookTools } from "./recipe-book.ts";
+import { registerRecipePricingTools } from "./recipe-pricing.ts";
 import { registerStoresTool } from "./stores.ts";
 
 let dir = "";
@@ -45,6 +46,7 @@ beforeAll(async () => {
 	registerStoresTool(server);
 	registerRecipeTool(server);
 	registerRecipeBookTools(server);
+	registerRecipePricingTools(server);
 	registerMealPlanTool(server);
 	registerOffersTool(server);
 	registerPlanBookTools(server);
@@ -66,6 +68,7 @@ test("every tool says whether it changes data, deletes are marked destructive, a
 	const byName = new Map(tools.map((t) => [t.name, t.annotations]));
 	expect([...byName.keys()].sort()).toEqual(
 		[
+			"change_recipe_ingredients",
 			"delete_meal_plan",
 			"delete_recipe",
 			"delete_recipe_draft",
@@ -79,8 +82,10 @@ test("every tool says whether it changes data, deletes are marked destructive, a
 			"list_recipe_drafts",
 			"list_recipes",
 			"plan_meals",
+			"price_recipes",
 			"rate_meal_plan",
 			"rate_recipe",
+			"recipe_pricing_status",
 			"save_recipe",
 			"search_products",
 		].sort(),

@@ -613,6 +613,32 @@ browserTest(
 );
 
 browserTest(
+	"the Prices box starts a pricing run and shows the new prices when it ends",
+	async () => {
+		const p = current();
+		let asked = 0;
+		let scope: unknown;
+		const report = { startedAt: "2026-12-22T00:00:00Z", total: 3, recipes: [] };
+		await p.route("**/api/pricing", (route) => {
+			if (route.request().method() === "POST") {
+				scope = route.request().postDataJSON();
+				return route.fulfill({ status: 202, json: { total: 3 } });
+			}
+			asked++;
+			return route.fulfill({ json: { running: asked === 1, report } });
+		});
+		await p.waitForSelector("#pricing-missing:not([disabled])");
+		expect(await p.textContent("#pricing-status")).toContain("have no price");
+		await p.click("#pricing-missing");
+		await p.waitForSelector("#pricing-status:has-text('0 of 3')");
+		expect(await p.isDisabled("#pricing-all")).toBe(true);
+		await p.waitForSelector("#pricing-missing:not([disabled])");
+		expect(scope).toEqual({ scope: "unpriced" });
+	},
+	TIMEOUT,
+);
+
+browserTest(
 	"the Offers tab waits for slow shops, then filters and sorts",
 	async () => {
 		const p = current();

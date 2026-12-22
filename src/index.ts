@@ -16,6 +16,7 @@ import { registerOffersTool } from "./tools/offers.ts";
 import { registerPlanBookTools } from "./tools/plan-book.ts";
 import { registerRecipeTool } from "./tools/recipe.ts";
 import { registerRecipeBookTools } from "./tools/recipe-book.ts";
+import { registerRecipePricingTools } from "./tools/recipe-pricing.ts";
 import { registerSearchTool } from "./tools/search.ts";
 import { registerSousVideTools } from "./tools/sous-vide.ts";
 import { registerStoresTool } from "./tools/stores.ts";
@@ -34,6 +35,7 @@ function createServer(): McpServer {
 	registerStoresTool(server);
 	registerRecipeTool(server);
 	registerRecipeBookTools(server);
+	registerRecipePricingTools(server);
 	registerMealPlanTool(server);
 	registerOffersTool(server);
 	registerPlanBookTools(server);
