@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod/v4";
+import { PictureIdSchema, readPicture, removeUnusedPictures, storePicture } from "./pictures.ts";
 import {
 	type EstimatedCost,
 	EstimatedCostSchema,
@@ -60,6 +61,8 @@ const RecipeSchema = RecipeInputSchema.extend({
 	nutrition: StoredNutritionSchema.optional(),
 	rating: z.number().int().min(1).max(5).optional(),
 	review: z.string().max(2000).optional(),
+	// The dish's picture (pictures.ts). A bad value costs the picture, never the whole book
+	picture: PictureIdSchema.optional().catch(undefined),
 	createdAt: z.string(),
 	updatedAt: z.string(),
 });
@@ -111,6 +114,10 @@ async function readBook(): Promise<Recipe[]> {
 	return BookSchema.parse(JSON.parse(text)).recipes;
 }
 
+async function tidyPictures(recipes: Recipe[]): Promise<void> {
+	await removeUnusedPictures(new Set(recipes.flatMap((r) => r.picture ?? [])));
+}
+
 async function writeBook(recipes: Recipe[]): Promise<void> {
 	const file = bookFile();
 	await mkdir(join(file, ".."), { recursive: true });
@@ -138,26 +145,52 @@ export function findRecipe(idOrName: string): Promise<Recipe | undefined> {
 	);
 }
 
-export function saveRecipe(input: RecipeInput): Promise<{ recipe: Recipe; replaced: boolean }> {
+export function saveRecipe(
+	input: RecipeInput,
+	newPicture?: Uint8Array,
+): Promise<{ recipe: Recipe; replaced: boolean }> {
 	return exclusive(async () => {
 		const recipes = await readBook();
 		const id = uniqueId(input.name, recipes);
 		const now = new Date().toISOString();
 		const index = recipes.findIndex((r) => r.id === id);
 		const previous = index >= 0 ? recipes[index] : undefined;
-		// Re-saving a recipe (e.g. after tweaking it) must not wipe how the household rated it
+		const picture = newPicture ? await storePicture(newPicture) : previous?.picture;
+		// Re-saving a recipe (e.g. after tweaking it) must not wipe its picture or how the household
+		// rated it
 		const recipe: Recipe = {
 			...input,
 			id,
 			...(previous?.rating !== undefined && { rating: previous.rating }),
 			...(previous?.review !== undefined && { review: previous.review }),
+			...(picture !== undefined && { picture }),
 			createdAt: previous?.createdAt ?? now,
 			updatedAt: now,
 		};
 		if (previous) recipes[index] = recipe;
 		else recipes.push(recipe);
 		await writeBook(recipes);
+		if (newPicture) await tidyPictures(recipes);
 		return { recipe, replaced: previous !== undefined };
+	});
+}
+
+// Null takes the picture away. Like a price, a picture does not count as an edit of the recipe.
+export function setRecipePicture(
+	id: string,
+	bytes: Uint8Array | null,
+): Promise<Recipe | undefined> {
+	return exclusive(async () => {
+		const recipes = await readBook();
+		const index = recipes.findIndex((r) => r.id === id);
+		const current = recipes[index];
+		if (!current) return undefined;
+		const { picture: _picture, ...rest } = current;
+		const updated: Recipe = bytes ? { ...rest, picture: await storePicture(bytes) } : rest;
+		recipes[index] = updated;
+		await writeBook(recipes);
+		await tidyPictures(recipes);
+		return updated;
 	});
 }
 
@@ -261,6 +294,7 @@ export function deleteRecipe(idOrName: string): Promise<Recipe | undefined> {
 		if (!removed) return undefined;
 		recipes.splice(index, 1);
 		await writeBook(recipes);
+		await tidyPictures(recipes);
 		return removed;
 	});
 }
@@ -314,11 +348,22 @@ export function mergeById<T extends { id: string }>(
 	return { items: [...byId.values()], counts };
 }
 
-export function importRecipes(incoming: Recipe[], mode: ImportMode): Promise<ImportCounts> {
+export function importRecipes(
+	incoming: Recipe[],
+	mode: ImportMode,
+	pictures: ReadonlyMap<string, Uint8Array> = new Map(),
+): Promise<ImportCounts> {
 	return exclusive(async () => {
+		for (const bytes of pictures.values()) await storePicture(bytes);
 		const current = mode === "replace" ? [] : await readBook();
 		const { items, counts } = mergeById(current, incoming, mode);
-		await writeBook(items);
+		// A backup from which a picture was left out must not leave a recipe pointing at nothing
+		const complete: Recipe[] = [];
+		for (const { picture, ...item } of items) {
+			complete.push(picture && (await readPicture(picture)) ? { ...item, picture } : item);
+		}
+		await writeBook(complete);
+		await tidyPictures(complete);
 		return counts;
 	});
 }

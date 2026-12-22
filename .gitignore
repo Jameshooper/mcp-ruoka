@@ -45,3 +45,6 @@ screenshots/
 # playwright-cli artifacts
 .playwright-cli/
 snapshots/
+
+# Python leaves these beside the photo cleaner
+__pycache__/

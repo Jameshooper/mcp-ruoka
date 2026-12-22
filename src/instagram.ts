@@ -15,6 +15,8 @@ export interface InstagramPost {
 	author?: string;
 	title: string;
 	lines: string[];
+	// Address of the post's picture, when the page gives one
+	image?: string;
 }
 
 const HOSTS = new Set(["instagram.com", "www.instagram.com", "m.instagram.com"]);
@@ -90,6 +92,18 @@ export function parseMetaCaption(html: string, source: string): InstagramPost | 
 	return fromTitle?.[1] ? toPost(fromTitle[1].split("\n"), undefined, source) : null;
 }
 
+// The embed page shows the post's picture; the post page names it in a preview tag
+export function postImage(html: string): string | undefined {
+	const tag = /<img\b[^>]*\bEmbeddedMediaImage\b[^>]*>/.exec(html)?.[0];
+	const raw = (tag && /\ssrc="([^"]+)"/.exec(tag)?.[1]) || meta(html, "og:image");
+	return raw ? cleanText(raw) : undefined;
+}
+
+function withImage(post: InstagramPost, html: string): InstagramPost {
+	const image = postImage(html);
+	return image ? { ...post, image } : post;
+}
+
 async function load(url: URL, fetchFn: WebFetch): Promise<string | null> {
 	let response: Response;
 	try {
@@ -112,10 +126,10 @@ export async function fetchInstagramPost(raw: string, fetchFn: WebFetch): Promis
 	const source = `https://www.instagram.com/p/${code}/`;
 	const embed = await load(new URL(`${source}embed/captioned/`), fetchFn);
 	const fromEmbed = embed ? parseEmbedCaption(embed, source) : null;
-	if (fromEmbed) return fromEmbed;
+	if (embed && fromEmbed) return withImage(fromEmbed, embed);
 	const postPage = await load(new URL(source), fetchFn);
 	const fromPage = postPage ? parseMetaCaption(postPage, source) : null;
-	if (fromPage) return fromPage;
+	if (postPage && fromPage) return withImage(fromPage, postPage);
 	logger.warn(
 		{ code, embed: embed !== null, page: postPage !== null },
 		"Instagram caption not found",

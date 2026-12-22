@@ -7,6 +7,10 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+  - package-ecosystem: pip
+    directory: /src/photos
+    schedule:
+      interval: monthly
   - package-ecosystem: docker
     directory: /ruoka
     schedule:
