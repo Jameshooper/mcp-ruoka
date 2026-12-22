@@ -446,6 +446,12 @@ async function routeUiRequest(req: Request): Promise<Response> {
 		});
 	}
 
+	if (req.method === "GET" && path === "/home.css") {
+		return new Response(Bun.file(join(uiDir, "home.css")), {
+			headers: { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-cache" },
+		});
+	}
+
 	if (req.method === "GET" && ICON_RE.test(path)) {
 		return new Response(Bun.file(join(uiDir, path)), {
 			headers: { "Cache-Control": "public, max-age=86400" },

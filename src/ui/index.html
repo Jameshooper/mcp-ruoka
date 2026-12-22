@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f7e6d4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1a0f06" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1220" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Ruoka">
@@ -14,61 +14,58 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <title>Recipes</title>
+<link rel="stylesheet" href="home.css">
+<script>
+"use strict";
+// In the head, so the page is never drawn in the wrong colours first. Inside Home Assistant it
+// follows Home Assistant's own light or dark setting, which can differ from the phone's; opened on
+// its own it follows the phone.
+(() => {
+  const phone = matchMedia("(prefers-color-scheme: dark)");
+  const homeAssistant = () => {
+    // Refused when the page around this one is on another address
+    try { return window.parent.document.querySelector("home-assistant")?.hass?.themes?.darkMode; } catch { return undefined; }
+  };
+  const apply = () => {
+    const theme = homeAssistant() ?? phone.matches ? "dark" : "light";
+    if (document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
+  };
+  apply();
+  phone.addEventListener("change", apply);
+  // Home Assistant does not tell pages inside it when its theme changes
+  if (window.parent !== window) setInterval(apply, 2000);
+})();
+</script>
 <style>
+/* The colours are the shared ones of the home apps (home.css); these are this page's names for them */
 :root {
-  color-scheme: light dark;
-  --bg: #f2f2f7;
-  --surface: rgba(255, 255, 255, 0.62);
-  --solid: #ffffff;
-  --fill: rgba(118, 118, 128, 0.12);
-  --label: #000000;
-  --label2: rgba(60, 60, 67, 0.6);
-  --label3: rgba(60, 60, 67, 0.3);
-  --sep: rgba(60, 60, 67, 0.18);
-  --thumb: rgba(255, 255, 255, 0.85);
-  --accent: #ff9500;
-  --blue: #007aff;
-  --green: #34c759;
-  --orange: #ff9500;
-  --red: #ff3b30;
+  color-scheme: light;
+  --bg: var(--k-bg);
+  --surface: var(--k-glass);
+  --solid: var(--k-card);
+  --fill: var(--k-fill);
+  --label: var(--k-ink);
+  --label2: var(--k-muted);
+  --label3: color-mix(in srgb, var(--k-muted) 50%, transparent);
+  --sep: var(--k-line);
+  --thumb: color-mix(in srgb, var(--k-card) 75%, transparent);
+  --accent: var(--k-heat);
+  --blue: var(--k-blue);
+  --green: var(--k-green);
+  --orange: var(--k-price);
+  --red: var(--k-red);
   --yellow: #ffcc00;
-  --edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --shadow: var(--edge), 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(60, 40, 20, 0.09);
-  --bar: rgba(255, 255, 255, 0.7);
-  --wash1: rgba(255, 176, 96, 0.5);
-  --wash2: rgba(126, 178, 232, 0.46);
-  --wash3: rgba(150, 205, 150, 0.42);
-  --radius: 26px;
+  --edge: inset 0 0 0 1px var(--k-edge), inset 0 1.5px 1px var(--k-spec);
+  --shadow: var(--edge), var(--k-glass-shadow);
+  --bar: color-mix(in srgb, var(--k-card) 72%, transparent);
+  --radius: var(--k-radius);
   --serif: var(--font);
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, system-ui, sans-serif;
+  --font: var(--k-font);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000000;
-    --surface: rgba(58, 58, 66, 0.46);
-    --solid: #1c1c1e;
-    --fill: rgba(118, 118, 128, 0.24);
-    --label: #ffffff;
-    --label2: rgba(235, 235, 245, 0.6);
-    --label3: rgba(235, 235, 245, 0.3);
-    --sep: rgba(84, 84, 88, 0.6);
-    --thumb: rgba(140, 140, 150, 0.45);
-    --accent: #ff9f0a;
-    --blue: #0a84ff;
-    --green: #30d158;
-    --orange: #ff9f0a;
-    --red: #ff453a;
-    --yellow: #ffd60a;
-    --edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    --shadow: var(--edge), 0 8px 24px rgba(0, 0, 0, 0.35);
-    --bar: rgba(38, 38, 44, 0.76);
-    --wash1: rgba(190, 98, 26, 0.42);
-    --wash2: rgba(38, 84, 150, 0.42);
-    --wash3: rgba(36, 104, 72, 0.38);
-  }
-}
+:root[data-theme="dark"] { color-scheme: dark; }
 @media (prefers-reduced-transparency: reduce) {
-  :root { --surface: var(--solid); --bar: var(--solid); --wash1: transparent; --wash2: transparent; --wash3: transparent; }
+  :root { --surface: var(--solid); --bar: var(--solid); }
+  .wash { display: none; }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
@@ -96,10 +93,8 @@ input, select, textarea, button { font: inherit; color: inherit; }
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    radial-gradient(90vmax 60vmax at -10% -5%, var(--wash1), transparent 65%),
-    radial-gradient(80vmax 60vmax at 115% 35%, var(--wash2), transparent 65%),
-    radial-gradient(90vmax 60vmax at 20% 110%, var(--wash3), transparent 65%);
+  opacity: var(--k-orb);
+  background: var(--k-wash);
 }
 
 /* Colour themes for icon tiles and hero headers */
