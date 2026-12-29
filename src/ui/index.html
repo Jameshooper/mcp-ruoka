@@ -61,8 +61,10 @@
   --radius: var(--k-radius);
   --serif: var(--font);
   --font: var(--k-font);
+  /* A quiet background, as in Koti: small text stays readable and colour is left for what matters */
+  --k-orb: 0.11;
 }
-:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="dark"] { color-scheme: dark; --k-orb: 0.2; }
 @media (prefers-reduced-transparency: reduce) {
   :root { --surface: var(--solid); --bar: var(--solid); }
   .wash { display: none; }
@@ -135,7 +137,8 @@ input, select, textarea, button { font: inherit; color: inherit; }
   padding: 22px 22px 14px;
   margin-bottom: 14px;
   color: #fff;
-  background: linear-gradient(150deg, color-mix(in srgb, var(--g1) 88%, transparent), color-mix(in srgb, var(--g2) 94%, transparent));
+  /* dark enough for white text: at least 4.5:1 in every tone */
+  background: linear-gradient(150deg, color-mix(in srgb, var(--g2) 74%, #1d0f06), color-mix(in srgb, var(--g2) 56%, #1d0f06));
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 10px 28px color-mix(in srgb, var(--g2) 28%, transparent);
 }
 .hero::before {
@@ -146,14 +149,14 @@ input, select, textarea, button { font: inherit; color: inherit; }
   width: 220px;
   height: 220px;
   border-radius: 50%;
-  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0));
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0));
 }
 .hero > * { position: relative; }
 .hero .emoji { font-size: 46px; line-height: 1; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25)); }
 .ico { line-height: 1; }
 .hero h2 { margin: 10px 0 4px; font-size: 32px; line-height: 1.1; font-weight: 700; letter-spacing: -0.025em; color: #fff; }
-.hero .meta { color: rgba(255, 255, 255, 0.86); }
-.hero .chips .chip { background: rgba(255, 255, 255, 0.26); color: #fff; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.hero .meta { color: #fff; }
+.hero .chips .chip { background: rgba(0, 0, 0, 0.24); color: #fff; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .hero .stars button { color: rgba(255, 255, 255, 0.5); }
 .hero .stars button.on { color: #f6dc9a; }
 .hero .row { margin: 8px 0; }
@@ -164,7 +167,7 @@ input, select, textarea, button { font: inherit; color: inherit; }
 .macros { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 6px; }
 .macro { background: var(--surface); box-shadow: var(--shadow); border-radius: 20px; padding: 12px 8px; text-align: center;  }
 .macro b { display: block; font-size: 22px; line-height: 1.1; font-weight: 700; letter-spacing: -0.3px; color: var(--c); }
-.macro small { display: block; margin-top: 3px; font-size: 12px; font-weight: 600; letter-spacing: 0.3px; text-transform: uppercase; color: var(--label2); }
+.macro small { display: block; margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--label2); }
 .macro.kcal { --c: var(--orange); }
 .macro.protein { --c: var(--blue); }
 .macro.carbs { --c: var(--green); }
@@ -405,8 +408,17 @@ a.btn.primary { background: var(--accent); color: #fff; }
 .tile-icon.pic img { width: 100%; height: 100%; object-fit: cover; }
 #grid .tile-icon.pic { width: 76px; height: 76px; }
 .dish { display: block; width: 100%; max-height: 380px; object-fit: cover; border-radius: 26px; margin-bottom: 12px; background: var(--fill); box-shadow: var(--shadow); }
-.photo-add { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 14px; }
-#list-view .filters, #offers-view .filters { grid-template-columns: 1fr 1fr; }
+.photo-add:has(#photo-status:not(:empty)) { margin-bottom: 14px; }
+/* The filters share one line; on a phone it scrolls sideways, so the first recipe is in sight */
+#list-view .filters, #offers-view .filters { display: flex; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
+#list-view .filters::-webkit-scrollbar, #offers-view .filters::-webkit-scrollbar { display: none; }
+#list-view .filters select, #offers-view .filters select { flex: 1 0 auto; width: auto; max-width: 220px; }
+.titlebtns { display: flex; gap: 10px; }
+.views { margin: 14px auto; }
+.detail .views button { background: transparent; color: var(--label); box-shadow: none; }
+.detail .views button.active { background: var(--thumb); box-shadow: var(--edge), 0 2px 8px rgba(0, 0, 0, 0.12); }
+.views button b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.card:focus-visible, .seg button:focus-visible, .btn:focus-visible, .change:focus-visible, .iconbtn:focus-visible, input[type=checkbox]:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .filters select, .actions .btn:not(.primary), .photo-add .btn { background-color: var(--surface); box-shadow: var(--shadow); }
 .offer { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; color: inherit; text-decoration: none; }
 .offer + .offer { border-top: 0.5px solid var(--sep); }
@@ -454,11 +466,9 @@ a.btn.primary { background: var(--accent); color: #fff; }
 .detail > h2 { font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -0.025em; margin: 0 0 10px; }
 .detail h3 {
   margin: 26px 0 8px 16px;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  color: var(--label2);
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--label);
 }
 .detail > .meta { margin: 0 0 2px; }
 .detail > p {
@@ -577,7 +587,7 @@ textarea:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, tra
 /* Shopping list */
 .progress { height: 6px; border-radius: 999px; background: var(--fill); overflow: hidden; margin: 2px 16px 10px; }
 .progress span { display: block; height: 100%; background: var(--green); border-radius: 999px; transition: width 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.aisle { display: flex; align-items: center; margin: 18px 0 6px 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; color: var(--label2); }
+.aisle { display: flex; align-items: center; margin: 18px 0 6px 12px; font-size: 15px; font-weight: 600; color: var(--label); }
 .group { background: var(--surface); box-shadow: var(--shadow); border-radius: 20px; overflow: hidden; }
 label.line { display: flex; gap: 14px; align-items: center; padding: 12px 16px; cursor: pointer; }
 label.line + label.line { border-top: 1px solid var(--sep); }
@@ -624,6 +634,7 @@ label.line .meta { font-size: 14px; }
 }
 @media (max-width: 430px) {
   main { padding-inline: 12px; }
+  #list-view .filters, #offers-view .filters { margin-inline: -12px; padding-inline: 12px; }
   h1 { font-size: 34px; }
   .card { padding: 14px; gap: 12px; }
   .tile-icon { width: 44px; height: 44px; font-size: 24px; border-radius: 14px; }
@@ -643,9 +654,14 @@ label.line .meta { font-size: 14px; }
   <header class="largetitle">
     <div class="titlerow">
       <div><h1 id="title">Recipes</h1><p class="subtitle" id="subtitle"></p></div>
+      <div class="titlebtns">
+      <button type="button" id="photo-open" class="iconbtn glass" aria-label="Add a recipe from a photo" title="Add a recipe from a photo">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.5-2.2h5L16 6h1.500A2.500 2.500 0 0 1 20 8.500V17a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 17z"/><circle cx="12" cy="12.500" r="3.400"/></svg>
+      </button>
       <button type="button" id="backup-open" class="iconbtn glass" aria-label="Backup and restore" title="Backup and restore">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M7.5 10L12 14.5 16.5 10"/><path d="M4.5 15v2.5A2.5 2.5 0 0 0 7 20h10a2.5 2.5 0 0 0 2.5-2.5V15"/></svg>
       </button>
+      </div>
     </div>
   </header>
 
@@ -679,7 +695,6 @@ label.line .meta { font-size: 14px; }
     </div>
     <div id="recipe-offer-status" class="meta" role="status"></div>
     <div class="photo-add">
-      <button type="button" class="btn" id="photo-open">📷 Add from photo</button>
       <input type="file" id="photo-input" accept="image/*" multiple class="hidden" aria-label="Photos of a recipe">
       <span class="meta" id="photo-status" role="status"></span>
     </div>
@@ -1408,6 +1423,11 @@ function badges(recipe, withSource = true) {
 
 const pictureUrl = (recipe) => `api/pictures/${recipe.picture}`;
 
+// A card opens like a link: by a tap, and with Enter from the keyboard
+function opens(open) {
+  return { role: "link", tabindex: "0", onclick: open, onkeydown: (event) => { if (event.key === "Enter") open(); } };
+}
+
 // The dish itself when there is a picture of it, otherwise the icon for its kind
 function recipeTile(recipe) {
   const tile = el("div", { class: recipe.picture ? "tile-icon pic" : "tile-icon" });
@@ -1467,6 +1487,7 @@ function show(viewId) {
   void shown.offsetWidth;
   shown.classList.add("entering");
   $("title").textContent = { plans: "Meal plans", sousvide: "Sous vide", offers: "Offers" }[tab] || "Recipes";
+  $("photo-open").classList.toggle("hidden", tab !== "recipes");
   $("tab-recipes").classList.toggle("active", tab === "recipes");
   $("tab-plans").classList.toggle("active", tab === "plans");
   $("tab-sousvide").classList.toggle("active", tab === "sousvide");
@@ -1542,7 +1563,7 @@ function renderList() {
   );
   $("grid").replaceChildren(
     ...shown.map((r) =>
-      el("div", { class: `card ${themeOf(r)}`, onclick: () => showDetail(r.id) },
+      el("div", { class: `card ${themeOf(r)}`, ...opens(() => showDetail(r.id)) },
         recipeTile(r),
         el("div", { class: "card-body" },
           el("h2", {}, r.name),
@@ -1550,7 +1571,8 @@ function renderList() {
           el("div", { class: "meta" }, [timeText(r), `${r.servings} servings`, `${r.ingredients.length} ${r.ingredients.length === 1 ? "ingredient" : "ingredients"}`].filter(Boolean).join(" · ")),
           kvRow(r.nutrition, r.estimatedCost, true),
           offerLines(r),
-          el("div", { class: "chips" }, badges(r, false)),
+          // The other tags are in the Tags menu and on the recipe itself
+          el("div", { class: "chips" }, badges({ ...r, tags: [] })),
         ),
       ),
     ),
@@ -2391,7 +2413,7 @@ function notPricedCount(plan) {
 
 function planCard(plan) {
   const date = new Date(plan.updatedAt).toLocaleDateString();
-  return el("div", { class: "card tone-plan", onclick: () => showPlan(plan.id) },
+  return el("div", { class: "card tone-plan", ...opens(() => showPlan(plan.id)) },
     el("div", { class: "tile-icon" }, icon("calendar")),
     el("div", { class: "card-body" },
       el("h2", {}, plan.name),
@@ -2467,8 +2489,10 @@ function showPlan(id) {
   const progress = el("span", { class: "meta" });
   const bar = el("span");
   const allLines = [...plan.toBuy.lines, ...plan.pantry.lines];
+  const shopCount = el("b");
   const updateProgress = () => {
     progress.textContent = `${checked.size} of ${allLines.length} ticked`;
+    shopCount.textContent = checked.size ? `${checked.size}/${allLines.length}` : String(allLines.length);
     bar.style.width = allLines.length ? `${(checked.size / allLines.length) * 100}%` : "0%";
   };
 
@@ -2536,7 +2560,7 @@ function showPlan(id) {
       el("h3", {}, `${title} · ${euro(list.total)}`),
       groupByAisle(list.lines).map(([aisle, lines]) =>
         el("div", {},
-          el("div", { class: "aisle" }, el("span", { class: "badge" }, aisle || "?"), aisle ? "Aisle" : "Aisle unknown"),
+          el("div", { class: "aisle" }, !aisle ? "Aisle unknown" : /^\d+$/.test(aisle) ? `Aisle ${aisle}` : aisle),
           el("div", { class: "group" }, lines.map(lineRow)),
         ),
       ),
@@ -2606,6 +2630,49 @@ function showPlan(id) {
       ? el("div", { class: "pill ok" }, `${euro(plan.budget - plan.toBuy.total)} under the ${euro(plan.budget)} budget`)
       : el("div", { class: "pill over" }, `${euro(plan.toBuy.total - plan.budget)} over the ${euro(plan.budget)} budget`);
 
+  // In the shop the list is what you need, so it is one tap away, and first once you have started ticking
+  const mealsPart = el("div", {},
+    el("div", { class: "tiles" },
+      tile(euro(plan.toBuy.total), notPricedCount(plan) > 0 ? `To buy + ${notPricedCount(plan)} not priced` : "To buy", "cart", "tone-blue"),
+      tile(euro(plan.pantry.total), "Pantry check", "pantry", "tone-orange"),
+      avg ? tile(`${avg.kcalPerPortion} kcal`, `${avg.proteinPerPortionG} g protein per portion`, "flame", "tone-red") : null,
+    ),
+    budget,
+    plan.kind ? null : plan.balance.balanced
+      ? el("div", { class: "pill ok" }, "Balanced week")
+      : plan.balance.issues.map((issue) => el("div", { class: "pill bad" }, issue)),
+    plan.kind ? null : el("div", { class: "actions" }, whatsappButton(() => planMenuText(plan))),
+    el("ul", { class: "ing" }, meals),
+  );
+  const shopPart = el("div", {},
+    notPricedCount(plan) > 0 ? notPricedSection(plan, canSwap ? changeProduct : null) : null,
+    swapBox,
+    jobStatus,
+    el("div", { class: "sectionhead" }, el("h3", {}, "Shopping list"), progress),
+    el("div", { class: "progress" }, bar),
+    listSection("To buy", plan.toBuy),
+    listSection("Pantry check", plan.pantry),
+    el("div", { class: "actions" },
+      el("button", { type: "button", class: "btn", onclick: () => {
+        // The answer appears at the top of the list
+        window.scrollTo(0, 0);
+        runPlanJob(`api/plans/${encodeURIComponent(id)}/refresh`, {}, jobStatus);
+      } }, "🔄 Refresh prices"),
+    ),
+    moreActions(claudeActions([{ label: "🛒 Shop with Claude", text: () => planShopPrompt(plan) }])),
+  );
+  const mealsTab = el("button", { type: "button", onclick: () => showPart(false) }, "Meals");
+  const shopTab = el("button", { type: "button", onclick: () => showPart(true) }, "Shopping list ", shopCount);
+  const showPart = (shop) => {
+    mealsPart.classList.toggle("hidden", shop);
+    shopPart.classList.toggle("hidden", !shop);
+    for (const [button, on] of [[mealsTab, !shop], [shopTab, shop]]) {
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
+  };
+  showPart(Boolean(plan.kind) || (checked.size > 0 && checked.size < allLines.length));
+
   view.replaceChildren(
     backButton("Meal plans", closePlan),
     el("div", { class: "detail" },
@@ -2615,29 +2682,9 @@ function showPlan(id) {
         el("div", { class: "meta" }, `${storeLabel(plan.store.chain, plan.store.storeId, plan.store.name)} · priced ${new Date(plan.pricedAt || plan.updatedAt).toLocaleDateString()}`),
         el("div", { class: "row" }, stars, ratingStatus),
       ),
-      el("div", { class: "actions" },
-        el("button", { type: "button", class: "btn primary", onclick: () => runPlanJob(`api/plans/${encodeURIComponent(id)}/refresh`, {}, jobStatus) }, "🔄 Refresh prices"),
-        plan.kind ? null : whatsappButton(() => planMenuText(plan)),
-        jobStatus,
-      ),
-      moreActions(claudeActions([{ label: "🛒 Shop with Claude", text: () => planShopPrompt(plan) }])),
-      el("div", { class: "tiles" },
-        tile(euro(plan.toBuy.total), notPricedCount(plan) > 0 ? `To buy + ${notPricedCount(plan)} not priced` : "To buy", "cart", "tone-blue"),
-        tile(euro(plan.pantry.total), "Pantry check", "pantry", "tone-orange"),
-        avg ? tile(`${avg.kcalPerPortion} kcal`, `${avg.proteinPerPortionG} g protein per portion`, "flame", "tone-red") : null,
-      ),
-      budget,
-      plan.kind ? null : plan.balance.balanced
-        ? el("div", { class: "pill ok" }, "Balanced week")
-        : plan.balance.issues.map((issue) => el("div", { class: "pill bad" }, issue)),
-      notPricedCount(plan) > 0 ? notPricedSection(plan, canSwap ? changeProduct : null) : null,
-      swapBox,
-      el("h3", {}, "Meals"),
-      el("ul", { class: "ing" }, meals),
-      el("div", { class: "sectionhead" }, el("h3", {}, "Shopping list"), progress),
-      el("div", { class: "progress" }, bar),
-      listSection("To buy", plan.toBuy),
-      listSection("Pantry check", plan.pantry),
+      el("div", { class: "seg views", role: "group", "aria-label": "Show" }, mealsTab, shopTab),
+      mealsPart,
+      shopPart,
       el("h3", {}, "Your review"),
       review,
       el("div", { class: "row" },

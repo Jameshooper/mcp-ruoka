@@ -248,6 +248,27 @@ browserTest(
 );
 
 browserTest(
+	"a recipe opens with Enter, and white text on its header is readable",
+	async () => {
+		const p = current();
+		await p.focus("#grid .card");
+		await p.keyboard.press("Enter");
+		await p.waitForSelector("#detail-view:not(.hidden) .hero");
+		const worst = await p.evaluate(`(() => {
+			const lum = (c) => { const v = c.map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+			const hero = document.querySelector("#detail-view .hero");
+			return Math.min(...["tone-red", "tone-orange", "tone-blue", "tone-green", "tone-purple", "tone-plan"].flatMap((tone) => {
+				hero.className = "hero " + tone;
+				const colours = getComputedStyle(hero).backgroundImage.match(/color\\(srgb [^)]+\\)/g);
+				return colours.map((c) => 1.05 / (lum(c.match(/[\\d.]+/g).slice(0, 3).map(Number)) + 0.05));
+			}));
+		})()`);
+		expect(worst).toBeGreaterThanOrEqual(4.5);
+	},
+	TIMEOUT,
+);
+
+browserTest(
 	"a plan's shopping list is grouped by aisle and ticks survive a reload",
 	async () => {
 		const p = current();
@@ -258,12 +279,15 @@ browserTest(
 		await p.waitForSelector("#plan-detail-view:not(.hidden)");
 
 		// lowest aisle first
-		const aisles = await p.$$eval("#plan-detail-view .aisle .badge", (els) =>
+		const aisles = await p.$$eval("#plan-detail-view .aisle", (els) =>
 			els.map((e) => e.textContent),
 		);
-		expect(aisles).toEqual(["12", "45", "60"]);
+		expect(aisles).toEqual(["Aisle 12", "Aisle 45", "Aisle 60"]);
 		expect(await p.textContent("#plan-detail-view")).toContain("0 of 3 ticked");
 
+		// The meals come first; the shopping list is one tap away
+		expect(await p.isVisible("#plan-detail-view label.line:has-text('Rice 1 kg')")).toBe(false);
+		await p.click("#plan-detail-view .views button:has-text('Shopping list')");
 		await p.check("#plan-detail-view label.line:has-text('Rice 1 kg') input");
 		expect(await p.textContent("#plan-detail-view")).toContain("1 of 3 ticked");
 		await p.waitForTimeout(200);
@@ -272,6 +296,8 @@ browserTest(
 		await p.reload();
 		await p.click("#tab-plans");
 		await p.click("#plan-grid .card");
+		// Half-way through the shopping, the plan opens on the list
+		expect(await p.isVisible("#plan-detail-view label.line:has-text('Rice 1 kg')")).toBe(true);
 		expect(await p.isChecked("#plan-detail-view label.line:has-text('Rice 1 kg') input")).toBe(
 			true,
 		);
