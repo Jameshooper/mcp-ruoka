@@ -1,5 +1,5 @@
 name: Ruoka MCP
-version: "0.47.2"
+version: "0.48.0"
 slug: ruoka
 description: MCP server for Finnish grocery and alcohol search (K-Ruoka, S-Kaupat, Alko), exposed to Claude via Tailscale Funnel
 url: https://github.com/Jameshooper/mcp-ruoka
@@ -29,6 +29,8 @@ options:
   ui_allowed_logins: ""
   mcp_allowed_ips: ""
   notify_service: ""
+  routine_url: ""
+  routine_token: ""
   default_store_id: "613756972"
   default_store_name: Prisma Linnainmaa
   k_ruoka_store_id: N158
@@ -43,6 +45,8 @@ schema:
   ui_allowed_logins: str?
   mcp_allowed_ips: str?
   notify_service: str?
+  routine_url: str?
+  routine_token: password?
   default_store_id: str?
   default_store_name: str?
   k_ruoka_store_id: str?

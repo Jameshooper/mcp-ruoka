@@ -21,6 +21,8 @@ RUOKA_K_RUOKA_STORE_NAME="$(opt k_ruoka_store_name)"
 RUOKA_CLAUDE_NOTE="$(opt claude_prompt_note)"
 MCP_ALLOWED_IPS="$(opt mcp_allowed_ips | tr -d '[:space:]')"
 RUOKA_NOTIFY_SERVICE="$(opt notify_service | tr -d '[:space:]')"
+RUOKA_ROUTINE_URL="$(opt routine_url | tr -d '[:space:]')"
+RUOKA_ROUTINE_TOKEN="$(opt routine_token | tr -d '[:space:]')"
 
 # The MCP endpoint is public through Funnel (or local without it), so never run it open
 if [ -z "$MCP_AUTH_TOKEN" ] && { [ -z "$OAUTH_CLIENT_ID" ] || [ -z "$OAUTH_CLIENT_SECRET" ]; }; then
@@ -75,6 +77,7 @@ else
 fi
 
 export MCP_AUTH_TOKEN OAUTH_CLIENT_ID OAUTH_CLIENT_SECRET MCP_ALLOWED_IPS RUOKA_NOTIFY_SERVICE
+export RUOKA_ROUTINE_URL RUOKA_ROUTINE_TOKEN
 export BROWSER_DATA_DIR=/data/browser
 export RUOKA_DATA_DIR=/data
 export RUOKA_DEFAULT_STORE_ID RUOKA_DEFAULT_STORE_NAME RUOKA_CLAUDE_NOTE

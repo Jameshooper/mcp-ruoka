@@ -29,6 +29,7 @@ import {
 	stopCook,
 	stopManual,
 } from "./home-assistant/sous-vide.ts";
+import { inboxChanged } from "./inbox-trigger.ts";
 import { fetchInstagramPost, isInstagramLink } from "./instagram.ts";
 import {
 	kindleStatus,
@@ -671,9 +672,13 @@ async function routeUiRequest(req: Request): Promise<Response> {
 					post,
 					await fetchDishPicture(post.image, webFetch),
 				);
+				const next =
+					!existed && inboxChanged()
+						? "Claude will make the recipe in a few minutes"
+						: "Open Ruoka and tap Add to app";
 				const message = existed
 					? `"${draft.title}" is already in Ruoka's inbox`
-					: `Saved "${draft.title}" to Ruoka's inbox. Open Ruoka and tap Add to app`;
+					: `Saved "${draft.title}" to Ruoka's inbox. ${next}`;
 				return shareReply(!existed, message, {
 					saved: !existed,
 					draft: draft.id,
@@ -727,7 +732,9 @@ async function routeUiRequest(req: Request): Promise<Response> {
 		if (!body.success) return json({ error: `Send 1 to ${MAX_PHOTOS} photos of one recipe` }, 400);
 		try {
 			const photos = body.data.photos.map((p) => new Uint8Array(Buffer.from(p, "base64")));
-			return json({ draft: await addPhotoDraft(photos) });
+			const draft = await addPhotoDraft(photos);
+			inboxChanged();
+			return json({ draft });
 		} catch (error) {
 			if (error instanceof PhotoError) return json({ error: error.message }, 400);
 			throw error;
